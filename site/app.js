@@ -1,15 +1,10 @@
-/* FIN-bench-open Interactive Dashboard (zero-dependency vanilla JS + SVG charts) */
+/* FIN-bench-open — Minimal Horizontal Bar Leaderboard + Pareto Frontier */
 
-const COMPARE_COLORS = ["#003580", "#059669", "#d97706"];
-
-let state = {
+const state = {
   data: null,
-  samples: [],
   filter: "all",
-  search: "",
-  sortKey: "composite_score",
-  sortDir: "desc",
-  selectedCompare: [],
+  metric: "overall",
+  expanded: new Set(),
 };
 
 const fmt = (v, dec = 1, suffix = "") =>
@@ -17,19 +12,12 @@ const fmt = (v, dec = 1, suffix = "") =>
 
 async function init() {
   try {
-    const [lbRes, smRes] = await Promise.all([
-      fetch("data/leaderboard.json"),
-      fetch("data/samples.json").catch(() => null),
-    ]);
-    if (!lbRes.ok) throw new Error(`HTTP ${lbRes.status}`);
-    state.data = await lbRes.json();
-    state.samples = smRes && smRes.ok ? await smRes.json() : [];
-  } catch (err) {
-    document.getElementById("lb-tbody").innerHTML =
-      `<tr><td colspan="10" style="text-align:center;padding:28px;color:#526077;">
-        No leaderboard data found at <code>site/data/leaderboard.json</code>.<br/>
-        Run <code>uv run finbench eval &amp;&amp; uv run finbench aggregate</code> to populate results.
-      </td></tr>`;
+    const res = await fetch("data/leaderboard.json");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    state.data = await res.json();
+  } catch {
+    document.getElementById("bar-leaderboard").innerHTML =
+      `<p style="padding:24px 10px;color:#6b7280;font-size:0.9rem;">No data found at <code>site/data/leaderboard.json</code>. Run <code>uv run finbench eval &amp;&amp; uv run finbench aggregate</code>.</p>`;
     return;
   }
 
@@ -39,68 +27,41 @@ async function init() {
     document.getElementById("demo-banner").classList.remove("hidden");
   }
   document.getElementById("meta-stamp").textContent =
-    `Updated ${new Date(d.generated_at).toLocaleDateString()} · Dataset SHA ${String(d.dataset_sha256 || "").slice(0, 10)}`;
+    `${new Date(d.generated_at).toISOString().slice(0, 10)} · SHA ${String(d.dataset_sha256 || "").slice(0, 8)}`;
 
-  state.selectedCompare = d.models.slice(0, 3).map((m) => m.model_id);
+  // Populate pillar selector
+  const sel = document.getElementById("pillar-select");
+  Object.entries(d.pillars || {}).forEach(([pid, pinfo]) => {
+    const opt = document.createElement("option");
+    opt.value = pid;
+    opt.textContent = pinfo.label;
+    sel.appendChild(opt);
+  });
 
-  renderKPIs(d);
   bindControls();
   renderAll();
-  renderSamples();
-}
-
-function renderKPIs(d) {
-  const models = d.models || [];
-  const openModels = models.filter((m) => m.weights === "open");
-  const paretoOpen = openModels.filter((m) => m.is_pareto_optimal && m.cost_per_1m_finnish_words_usd > 0);
-  const bestValue = paretoOpen.sort((a, b) =>
-    (b.composite_score / Math.max(0.05, b.cost_per_1m_finnish_words_usd)) -
-    (a.composite_score / Math.max(0.05, a.cost_per_1m_finnish_words_usd))
-  )[0] || openModels[0];
-
-  document.getElementById("kpi-models").textContent = `${models.length} (${openModels.length} open)`;
-  document.getElementById("kpi-top").textContent = models[0]
-    ? `${models[0].display_name} (${fmt(models[0].composite_score)})`
-    : "—";
-  document.getElementById("kpi-open").textContent = openModels[0]
-    ? `${openModels[0].display_name} (${fmt(openModels[0].composite_score)})`
-    : "—";
-  document.getElementById("kpi-value").textContent = bestValue
-    ? `${bestValue.display_name} ($${fmt(bestValue.cost_per_1m_finnish_words_usd, 2)})`
-    : "—";
-  document.getElementById("kpi-spend").textContent = `$${fmt(d.total_eval_cost_usd, 2)}`;
 }
 
 function bindControls() {
-  document.querySelectorAll("#weight-filter .pill").forEach((btn) => {
+  document.querySelectorAll("#weight-filter .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll("#weight-filter .pill").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll("#weight-filter .seg-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.filter = btn.dataset.filter;
       renderAll();
     });
   });
 
-  document.getElementById("search-input").addEventListener("input", (e) => {
-    state.search = e.target.value.trim().toLowerCase();
-    renderTable();
-  });
-
-  document.querySelectorAll("#lb-table thead th[data-sort]").forEach((th) => {
-    th.addEventListener("click", () => {
-      const key = th.dataset.sort;
-      if (state.sortKey === key) {
-        state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
-      } else {
-        state.sortKey = key;
-        state.sortDir = ["rank", "cost_per_1m_finnish_words_usd", "tokens_per_finnish_word", "display_name"].includes(key)
-          ? "asc"
-          : "desc";
-      }
-      document.querySelectorAll("#lb-table thead th").forEach((h) => h.classList.remove("sorted-asc", "sorted-desc"));
-      th.classList.add(state.sortDir === "asc" ? "sorted-asc" : "sorted-desc");
-      renderTable();
-    });
+  document.getElementById("pillar-select").addEventListener("change", (e) => {
+    state.metric = e.target.value;
+    const titleEl = document.getElementById("chart-title");
+    if (state.metric === "overall") {
+      titleEl.textContent = "Overall Score";
+    } else {
+      const pinfo = state.data.pillars?.[state.metric];
+      titleEl.textContent = pinfo ? `${pinfo.label} (${pinfo.label_fi})` : state.metric;
+    }
+    renderBars();
   });
 }
 
@@ -110,103 +71,125 @@ function getFilteredModels() {
     if (state.filter === "open" && m.weights !== "open") return false;
     if (state.filter === "closed" && m.weights !== "closed") return false;
     if (state.filter === "pareto" && !m.is_pareto_optimal) return false;
-    if (state.search) {
-      const hay = `${m.display_name} ${m.model_id} ${m.family} ${m.license}`.toLowerCase();
-      if (!hay.includes(state.search)) return false;
-    }
     return true;
   });
 }
 
-function renderAll() {
-  renderTable();
-  renderParetoChart();
-  renderTokenizerChart();
-  renderComparison();
+function getScore(m) {
+  if (state.metric === "overall") return m.composite_score ?? 0;
+  return m.pillars?.[state.metric] ?? 0;
 }
 
-function renderTable() {
-  const rows = [...getFilteredModels()].sort((a, b) => {
-    const va = a[state.sortKey];
-    const vb = b[state.sortKey];
-    if (va === null || va === undefined) return 1;
-    if (vb === null || vb === undefined) return -1;
-    if (typeof va === "string") return state.sortDir === "asc" ? va.localeCompare(vb) : vb.localeCompare(va);
-    return state.sortDir === "asc" ? va - vb : vb - va;
-  });
+function renderAll() {
+  renderBars();
+  renderPareto();
+}
 
-  const tbody = document.getElementById("lb-tbody");
-  tbody.innerHTML = rows
-    .map((m) => {
-      const checked = state.selectedCompare.includes(m.model_id) ? "checked" : "";
-      const star = m.is_pareto_optimal ? `<span class="star" title="Pareto-optimal">★</span>` : "";
-      const tie = m.tied_with_rank1 && m.rank > 1 ? `<span class="tie-dot" title="Statistically tied with #1"></span>` : "";
-      const tagCls = m.weights === "open" ? "tag-open" : "tag-closed";
+function renderBars() {
+  const container = document.getElementById("bar-leaderboard");
+  const pillars = state.data?.pillars || {};
+  const rows = [...getFilteredModels()].sort((a, b) => getScore(b) - getScore(a));
+
+  if (!rows.length) {
+    container.innerHTML = `<p style="padding:24px 10px;color:#6b7280;font-size:0.9rem;">No models match this filter.</p>`;
+    return;
+  }
+
+  container.innerHTML = rows
+    .map((m, idx) => {
+      const score = getScore(m);
+      const isOverall = state.metric === "overall";
+      const halfCi = isOverall && m.ci_95_high != null && m.ci_95_low != null
+        ? (m.ci_95_high - m.ci_95_low) / 2
+        : null;
+      const ciHtml =
+        isOverall && m.ci_95_low != null && m.ci_95_high != null
+          ? `<div class="ci-whisker" style="left:${Math.max(0, m.ci_95_low)}%;width:${Math.max(0.4, m.ci_95_high - m.ci_95_low)}%"></div>`
+          : "";
+      const star = m.is_pareto_optimal ? `<span class="pareto-mark" title="Pareto-optimal">★</span>` : "";
+      const isOpen = state.expanded.has(m.model_id);
+
+      let drawerHtml = "";
+      if (isOpen) {
+        const pillarCards = Object.entries(pillars)
+          .map(([pid, pinfo]) => {
+            const pv = m.pillars?.[pid] ?? 0;
+            return `
+              <div class="drawer-item">
+                <div class="drawer-top"><span>${pinfo.label}</span><strong>${fmt(pv, 1)}</strong></div>
+                <div class="drawer-track"><div class="drawer-fill" style="width:${Math.min(100, pv)}%"></div></div>
+              </div>`;
+          })
+          .join("");
+        drawerHtml = `
+          <div class="pillar-drawer">
+            ${pillarCards}
+            <div class="drawer-meta-line">
+              <span>ID: ${m.model_id}</span>
+              <span>Prompt Robustness: ${fmt(m.prompt_robustness, 1, "%")}</span>
+              <span>Fi Purity: ${fmt(m.language_purity, 1, "%")}</span>
+              <span>Format Compliance: ${fmt(m.format_compliance, 1, "%")}</span>
+              <span>Speed*: ${fmt(m.finnish_words_per_sec, 0)} Fi words/s</span>
+            </div>
+          </div>`;
+      }
+
       return `
-        <tr>
-          <td class="num mono">${m.rank}</td>
-          <td>
-            <div class="model-cell">
-              <span class="model-name">${star}${tie}${m.display_name}</span>
-              <span class="model-sub">${m.model_id} · ${m.params}</span>
+        <div class="bar-row-wrap">
+          <div class="bar-row" data-mid="${m.model_id}">
+            <span class="rank-num">${idx + 1}</span>
+            <div class="model-info">
+              <span class="model-title">${m.display_name}${star}</span>
+              <span class="model-meta-sub">
+                <span class="weight-badge">${m.weights === "open" ? "Open" : "Closed"}</span>
+                <span>${m.family}</span>
+              </span>
             </div>
-          </td>
-          <td><span class="tag ${tagCls}">${m.weights === "open" ? "Open" : "Closed"}</span></td>
-          <td class="num">
-            <div class="score-bar-wrap">
-              <span class="score-main">${fmt(m.composite_score, 1)}</span>
-              <div class="mini-bar"><div class="mini-bar-fill" style="width:${Math.min(100, m.composite_score)}%"></div></div>
-              <span class="ci-text">${fmt(m.ci_95_low, 1)}–${fmt(m.ci_95_high, 1)}</span>
+            <div class="bar-track">
+              <div class="bar-fill ${m.weights}" style="width:${Math.min(100, Math.max(0, score))}%"></div>
+              ${ciHtml}
             </div>
-          </td>
-          <td class="num mono">${m.cost_per_1m_finnish_words_usd !== null ? "$" + fmt(m.cost_per_1m_finnish_words_usd, 2) : "—"}</td>
-          <td class="num mono">${fmt(m.tokens_per_finnish_word, 2)}</td>
-          <td class="num mono">${fmt(m.prompt_robustness, 1, "%")}</td>
-          <td class="num mono">${fmt(m.language_purity, 1, "%")}</td>
-          <td class="num mono">${fmt(m.finnish_words_per_sec, 0)}</td>
-          <td class="num"><input type="checkbox" class="cmp-box" data-mid="${m.model_id}" ${checked} /></td>
-        </tr>
-      `;
+            <div class="score-cell">
+              <span class="score-val">${fmt(score, 1)}</span>
+              ${halfCi !== null ? `<span class="score-ci">±${fmt(halfCi, 1)}</span>` : ""}
+            </div>
+            <span class="meta-cell">${m.cost_per_1m_finnish_words_usd != null ? "$" + fmt(m.cost_per_1m_finnish_words_usd, 2) : "—"}</span>
+            <span class="meta-cell">${fmt(m.tokens_per_finnish_word, 2)}</span>
+          </div>
+          ${drawerHtml}
+        </div>`;
     })
     .join("");
 
-  tbody.querySelectorAll(".cmp-box").forEach((box) => {
-    box.addEventListener("change", (e) => {
-      const mid = e.target.dataset.mid;
-      if (e.target.checked) {
-        if (state.selectedCompare.length >= 3) {
-          state.selectedCompare.shift();
-        }
-        state.selectedCompare.push(mid);
-      } else {
-        state.selectedCompare = state.selectedCompare.filter((x) => x !== mid);
-      }
-      renderTable();
-      renderComparison();
+  container.querySelectorAll(".bar-row").forEach((row) => {
+    row.addEventListener("click", () => {
+      const mid = row.dataset.mid;
+      if (state.expanded.has(mid)) state.expanded.delete(mid);
+      else state.expanded.add(mid);
+      renderBars();
     });
   });
 }
 
-function renderParetoChart() {
+function renderPareto() {
   const el = document.getElementById("pareto-chart");
   const models = getFilteredModels().filter((m) => m.cost_per_1m_finnish_words_usd > 0);
   if (!models.length) {
-    el.innerHTML = `<p class="muted">No cost data available.</p>`;
+    el.innerHTML = `<p class="caption">No cost data available for current filter.</p>`;
     return;
   }
 
-  const W = 560, H = 340, pad = { t: 24, r: 28, b: 48, l: 54 };
+  const W = 900, H = 380, pad = { t: 24, r: 36, b: 52, l: 58 };
   const costs = models.map((m) => m.cost_per_1m_finnish_words_usd);
   const scores = models.map((m) => m.composite_score);
-  const minLogX = Math.log10(Math.max(0.05, Math.min(...costs) * 0.75));
-  const maxLogX = Math.log10(Math.max(...costs) * 1.35);
-  const minY = Math.max(0, Math.floor((Math.min(...scores) - 5) / 5) * 5);
+  const minLogX = Math.log10(Math.max(0.04, Math.min(...costs) * 0.75));
+  const maxLogX = Math.log10(Math.max(...costs) * 1.45);
+  const minY = Math.max(0, Math.floor((Math.min(...scores) - 4) / 5) * 5);
   const maxY = Math.min(100, Math.ceil((Math.max(...scores) + 3) / 5) * 5);
 
   const sx = (c) => pad.l + ((Math.log10(c) - minLogX) / (maxLogX - minLogX)) * (W - pad.l - pad.r);
   const sy = (s) => H - pad.b - ((s - minY) / Math.max(1, maxY - minY)) * (H - pad.t - pad.b);
 
-  // Pareto frontier curve
   const paretoPts = models
     .filter((m) => m.is_pareto_optimal)
     .sort((a, b) => a.cost_per_1m_finnish_words_usd - b.cost_per_1m_finnish_words_usd);
@@ -214,7 +197,7 @@ function renderParetoChart() {
     .map((m, i) => `${i === 0 ? "M" : "L"} ${sx(m.cost_per_1m_finnish_words_usd).toFixed(1)} ${sy(m.composite_score).toFixed(1)}`)
     .join(" ");
 
-  const xTicks = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20].filter(
+  const xTicks = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20].filter(
     (v) => Math.log10(v) >= minLogX && Math.log10(v) <= maxLogX
   );
   const yStep = maxY - minY > 30 ? 10 : 5;
@@ -222,36 +205,45 @@ function renderParetoChart() {
   for (let y = minY; y <= maxY; y += yStep) yTicks.push(y);
 
   let svg = `<svg viewBox="0 0 ${W} ${H}">`;
-  // Grid
+
+  // Crisp hairlines
   yTicks.forEach((y) => {
     const yy = sy(y);
-    svg += `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="#e2e8f0" stroke-dasharray="3,3" />`;
-    svg += `<text x="${pad.l - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="#526077">${y}</text>`;
+    svg += `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="#f3f4f6" />`;
+    svg += `<text x="${pad.l - 10}" y="${yy + 4}" text-anchor="end" font-size="11" fill="#6b7280">${y}</text>`;
   });
   xTicks.forEach((x) => {
     const xx = sx(x);
-    svg += `<line x1="${xx}" y1="${pad.t}" x2="${xx}" y2="${H - pad.b}" stroke="#e2e8f0" stroke-dasharray="3,3" />`;
-    svg += `<text x="${xx}" y="${H - pad.b + 18}" text-anchor="middle" font-size="11" fill="#526077">$${x}</text>`;
+    svg += `<line x1="${xx}" y1="${pad.t}" x2="${xx}" y2="${H - pad.b}" stroke="#f3f4f6" />`;
+    svg += `<text x="${xx}" y="${H - pad.b + 20}" text-anchor="middle" font-size="11" fill="#6b7280">$${x}</text>`;
   });
-  // Axis labels
-  svg += `<text x="${(W + pad.l - pad.r) / 2}" y="${H - 8}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155">Effective Cost per 1M Finnish Words (USD, log scale)</text>`;
-  svg += `<text transform="rotate(-90)" x="${-(H / 2)}" y="16" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155">Quality Score</text>`;
 
+  // Axes
+  svg += `<line x1="${pad.l}" y1="${H - pad.b}" x2="${W - pad.r}" y2="${H - pad.b}" stroke="#d1d5db" />`;
+  svg += `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${H - pad.b}" stroke="#d1d5db" />`;
+
+  svg += `<text x="${(W + pad.l - pad.r) / 2}" y="${H - 10}" text-anchor="middle" font-size="12" font-weight="500" fill="#4b5563">Effective Cost per 1M Finnish Words (USD, log scale)</text>`;
+  svg += `<text transform="rotate(-90)" x="${-(H - pad.b + pad.t) / 2}" y="18" text-anchor="middle" font-size="12" font-weight="500" fill="#4b5563">Overall Score</text>`;
+
+  // Pareto line
   if (paretoPts.length >= 2) {
-    svg += `<path d="${pathD}" fill="none" stroke="#d97706" stroke-width="2.2" stroke-dasharray="5,4" opacity="0.85" />`;
+    svg += `<path d="${pathD}" fill="none" stroke="#b45309" stroke-width="1.8" stroke-dasharray="4,4" />`;
   }
 
+  // Points
   models.forEach((m) => {
     const cx = sx(m.cost_per_1m_finnish_words_usd);
     const cy = sy(m.composite_score);
-    const fill = m.weights === "open" ? "#059669" : "#6d28d9";
-    const stroke = m.is_pareto_optimal ? "#d97706" : "#fff";
-    const sw = m.is_pareto_optimal ? 2.6 : 1.5;
-    svg += `<circle class="pt" data-mid="${m.model_id}" cx="${cx}" cy="${cy}" r="${m.is_pareto_optimal ? 7 : 5.5}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" style="cursor:pointer" />`;
+    const fill = m.weights === "open" ? "#111827" : "#9ca3af";
+    const stroke = m.is_pareto_optimal ? "#b45309" : "#ffffff";
+    const sw = m.is_pareto_optimal ? 2.2 : 1.5;
+    const r = m.is_pareto_optimal ? 6 : 5;
+    svg += `<circle class="pt" data-mid="${m.model_id}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" style="cursor:pointer" />`;
     if (m.is_pareto_optimal) {
-      svg += `<text x="${cx + 8}" y="${cy - 6}" font-size="10.5" font-weight="600" fill="#0f172a">${m.display_name}</text>`;
+      svg += `<text x="${(cx + 9).toFixed(1)}" y="${(cy + 3).toFixed(1)}" font-size="11" font-weight="500" fill="#111827">${m.display_name}</text>`;
     }
   });
+
   svg += `</svg>`;
   el.innerHTML = svg;
 
@@ -260,10 +252,12 @@ function renderParetoChart() {
     pt.addEventListener("mouseenter", (e) => {
       const m = models.find((x) => x.model_id === pt.dataset.mid);
       if (!m) return;
-      tip.innerHTML = `<strong>${m.display_name}</strong> (${m.weights})<br/>
-        Quality: <strong>${fmt(m.composite_score)}</strong> (${fmt(m.ci_95_low)}–${fmt(m.ci_95_high)})<br/>
-        Cost / 1M Fi words: <strong>$${fmt(m.cost_per_1m_finnish_words_usd, 2)}</strong><br/>
-        Tokenizer: ${fmt(m.tokens_per_finnish_word, 2)} tok/word${m.is_pareto_optimal ? "<br/>★ Pareto Optimal" : ""}`;
+      tip.innerHTML =
+        `<strong>${m.display_name}</strong> (${m.weights === "open" ? "Open" : "Closed"})<br/>` +
+        `Score: <strong>${fmt(m.composite_score, 1)}</strong> (${fmt(m.ci_95_low, 1)}–${fmt(m.ci_95_high, 1)})<br/>` +
+        `Cost / 1M Fi words*: <strong>$${fmt(m.cost_per_1m_finnish_words_usd, 2)}</strong><br/>` +
+        `Tokenizer: ${fmt(m.tokens_per_finnish_word, 2)} tok/word` +
+        (m.is_pareto_optimal ? `<br/>★ Pareto-optimal` : "");
       tip.classList.remove("hidden");
       tip.style.left = `${e.clientX + 14}px`;
       tip.style.top = `${e.clientY - 12}px`;
@@ -274,123 +268,6 @@ function renderParetoChart() {
     });
     pt.addEventListener("mouseleave", () => tip.classList.add("hidden"));
   });
-}
-
-function renderTokenizerChart() {
-  const el = document.getElementById("tokenizer-chart");
-  const models = getFilteredModels()
-    .filter((m) => m.tokens_per_finnish_word !== null)
-    .sort((a, b) => a.tokens_per_finnish_word - b.tokens_per_finnish_word)
-    .slice(0, 14);
-  if (!models.length) {
-    el.innerHTML = `<p class="muted">No tokenizer data available.</p>`;
-    return;
-  }
-
-  const rowH = 24, padL = 165, padR = 54, padT = 10, padB = 26;
-  const W = 560, H = padT + padB + models.length * rowH;
-  const maxVal = Math.max(3.0, ...models.map((m) => m.tokens_per_finnish_word)) * 1.05;
-  const sw = (v) => (v / maxVal) * (W - padL - padR);
-
-  let svg = `<svg viewBox="0 0 ${W} ${H}">`;
-  // Reference English baseline (~1.3 tok/word)
-  const enX = padL + sw(1.3);
-  svg += `<line x1="${enX}" y1="${padT}" x2="${enX}" y2="${H - padB}" stroke="#94a3b8" stroke-dasharray="3,3" />`;
-  svg += `<text x="${enX}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#64748b">English avg (~1.3)</text>`;
-
-  models.forEach((m, i) => {
-    const y = padT + i * rowH;
-    const bw = sw(m.tokens_per_finnish_word);
-    const fill = m.tokens_per_finnish_word <= 2.1 ? "#059669" : m.tokens_per_finnish_word <= 2.5 ? "#1d5fd1" : "#d97706";
-    svg += `<text x="${padL - 8}" y="${y + 15}" text-anchor="end" font-size="11" fill="#1e293b">${m.display_name.slice(0, 22)}</text>`;
-    svg += `<rect x="${padL}" y="${y + 4}" width="${bw.toFixed(1)}" height="14" rx="4" fill="${fill}" opacity="0.88" />`;
-    svg += `<text x="${(padL + bw + 6).toFixed(1)}" y="${y + 15}" font-size="11" font-weight="600" fill="#0f172a">${fmt(m.tokens_per_finnish_word, 2)}</text>`;
-  });
-  svg += `</svg>`;
-  el.innerHTML = svg;
-}
-
-function renderComparison() {
-  const models = state.data?.models || [];
-  const chosen = state.selectedCompare
-    .map((id) => models.find((m) => m.model_id === id))
-    .filter(Boolean);
-
-  document.getElementById("compare-chips").innerHTML = chosen
-    .map(
-      (m, idx) =>
-        `<span class="chip"><span class="chip-dot" style="background:${COMPARE_COLORS[idx]}"></span>${m.display_name} (${fmt(m.composite_score)})</span>`
-    )
-    .join("");
-
-  const pillars = state.data?.pillars || {};
-  document.getElementById("pillar-bars").innerHTML = Object.entries(pillars)
-    .map(([pid, pinfo]) => {
-      const bars = chosen
-        .map((m, idx) => {
-          const val = m.pillars?.[pid] ?? 0;
-          return `
-            <div class="p-row">
-              <span>${m.display_name.slice(0, 17)}</span>
-              <div class="p-track"><div class="p-fill" style="width:${Math.min(100, val)}%;background:${COMPARE_COLORS[idx]}"></div></div>
-              <span class="num mono">${fmt(val, 1)}</span>
-            </div>`;
-        })
-        .join("");
-      return `<div class="pillar-card"><h4>${pinfo.label} <span class="muted" style="font-weight:400">· ${pinfo.label_fi || ""}</span></h4>${bars}</div>`;
-    })
-    .join("");
-
-  // Sub-task breakdown table
-  const tasks = state.data?.tasks || {};
-  const taskIds = Object.keys(tasks);
-  let html = `<table><thead><tr><th>Task</th><th>Pillar</th>${chosen.map((m) => `<th class="num">${m.display_name}</th>`).join("")}</tr></thead><tbody>`;
-  taskIds.forEach((tid) => {
-    html += `<tr><td><strong>${tasks[tid].name || tid}</strong></td><td class="muted">${tasks[tid].pillar}</td>`;
-    chosen.forEach((m) => {
-      const sc = m.tasks?.[tid]?.norm_score;
-      html += `<td class="num mono">${fmt(sc, 1)}</td>`;
-    });
-    html += `</tr>`;
-  });
-  html += `</tbody></table>`;
-  document.getElementById("subtask-table-wrap").innerHTML = html;
-}
-
-function renderSamples() {
-  const sel = document.getElementById("sample-select");
-  const promptBox = document.getElementById("sample-prompt-box");
-  const respBox = document.getElementById("sample-responses");
-  if (!state.samples.length) {
-    sel.classList.add("hidden");
-    promptBox.textContent = "Sample responses will appear here after running `finbench eval && finbench aggregate`.";
-    respBox.innerHTML = "";
-    return;
-  }
-
-  sel.innerHTML = state.samples
-    .map((s, i) => `<option value="${i}">[${s.task_id}] ${s.title}</option>`)
-    .join("");
-
-  const draw = (idx) => {
-    const s = state.samples[idx];
-    promptBox.innerHTML = `<strong>${s.title}</strong> <span class="tag tag-open" style="margin-left:6px">${s.category}</span>\n\n${s.prompt}`;
-    respBox.innerHTML = (s.responses || [])
-      .map(
-        (r) => `
-        <div class="resp-card">
-          <div class="resp-head">
-            <span>${r.display_name}</span>
-            <span class="mono" style="color:#003580">Score: ${fmt(r.score, 0)}${r.purity !== null ? ` · Purity: ${fmt(r.purity, 0)}%` : ""}</span>
-          </div>
-          <div class="resp-body">${r.response_text.replace(/</g, "&lt;")}</div>
-          ${r.judge_rationale ? `<div class="resp-rationale">Judge: ${r.judge_rationale}</div>` : ""}
-        </div>`
-      )
-      .join("");
-  };
-  sel.addEventListener("change", () => draw(Number(sel.value)));
-  draw(0);
 }
 
 init();
