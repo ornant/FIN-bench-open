@@ -15,20 +15,25 @@
   --emerald: #059669;
   --emerald-bg: #ecfdf5;
   --emerald-border: #a7f3d0;
-  --purple: #6d28d9;
-  --purple-soft: #7c3aed;
+  --purple: #7e22ce;
   --purple-bg: #f5f3ff;
   --purple-border: #ddd6fe;
   --amber: #d97706;
 
+  /* Rich two-hue gradients with matched visual depth */
   --open-gradient: linear-gradient(90deg, #1d5fd1 0%, #059669 100%);
-  --closed-gradient: linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%);
+  --closed-gradient: linear-gradient(90deg, #4f46e5 0%, #9333ea 52%, #c026d3 100%);
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
+
+html {
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
+}
 
 html, body {
   margin: 0;
@@ -52,10 +57,11 @@ code {
 .container {
   max-width: 1020px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding-left: 24px;
+  padding-right: 24px;
 }
 
-/* Header */
+/* Header (pixel-identical across all pages) */
 .site-header {
   border-bottom: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.94);
@@ -115,19 +121,26 @@ code {
   border-radius: 999px;
 }
 
-.nav { display: flex; gap: 22px; }
+.nav { display: flex; gap: 22px; align-items: center; height: 100%; }
 .nav-link {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
   text-decoration: none;
   color: var(--text-secondary);
   font-size: 0.9rem;
   font-weight: 500;
-  transition: color 0.15s;
+  border-bottom: 2px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
 }
 .nav-link:hover { color: var(--blue); }
-.nav-link.active { color: var(--text); font-weight: 600; }
+.nav-link.active {
+  color: var(--text);
+  border-bottom-color: var(--blue);
+}
 
 /* Intro */
-.main-content { padding: 40px 0 64px; }
+.main-content { padding-top: 40px; padding-bottom: 64px; }
 .intro { margin-bottom: 34px; }
 .intro h1 {
   margin: 0 0 10px;
@@ -158,6 +171,7 @@ code {
   padding-top: 32px;
   margin-top: 32px;
   border-top: 1px solid var(--border);
+  scroll-margin-top: 76px;
 }
 .block:first-of-type {
   padding-top: 0;
@@ -232,7 +246,7 @@ code {
 /* Horizontal Bar Leaderboard */
 .bar-list-header {
   display: grid;
-  grid-template-columns: 32px 236px 1fr 78px 98px 72px;
+  grid-template-columns: 34px 256px 1fr 76px 98px 72px;
   gap: 12px;
   align-items: center;
   padding: 0 10px 8px;
@@ -251,7 +265,7 @@ code {
 }
 .bar-row {
   display: grid;
-  grid-template-columns: 32px 236px 1fr 78px 98px 72px;
+  grid-template-columns: 34px 256px 1fr 76px 98px 72px;
   gap: 12px;
   align-items: center;
   padding: 11px 10px;
@@ -274,6 +288,31 @@ code {
   transition: transform 0.15s;
 }
 .bar-row.expanded .chev { transform: rotate(90deg); color: var(--blue); }
+
+/* Model cell with provider icon */
+.model-cell {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.model-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.model-icon svg { width: 16px; height: 16px; display: block; }
+.model-icon-fallback {
+  background: #f3f4f6;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
 
 .model-info {
   min-width: 0;
@@ -385,7 +424,7 @@ code {
 
 /* Inline Pillar Expansion */
 .pillar-drawer {
-  padding: 14px 16px 16px 44px;
+  padding: 14px 16px 16px 46px;
   background: var(--surface-subtle);
   border-top: 1px solid #f3f4f6;
   display: grid;
@@ -498,7 +537,7 @@ code {
 }
 
 /* Research Paper Page (methodology.html) */
-.paper { padding: 48px 24px 80px; }
+.paper { padding-top: 48px; padding-bottom: 80px; }
 .paper-body { max-width: 72ch; margin: 0 auto; }
 .paper-header {
   padding-bottom: 22px;
@@ -637,8 +676,20 @@ code {
   max-width: 260px;
   box-shadow: 0 6px 20px rgba(0,0,0,0.16);
 }
+.tooltip-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+.tooltip .model-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+.tooltip .model-icon svg { width: 13px; height: 13px; }
 
-/* Footer */
+/* Footer (pixel-identical structure across all pages) */
 .site-footer {
   border-top: 1px solid var(--border);
   padding: 26px 0 34px;
@@ -684,7 +735,7 @@ code {
 
 @media (max-width: 740px) {
   .bar-list-header, .bar-row {
-    grid-template-columns: 28px 160px 1fr 64px;
+    grid-template-columns: 28px 175px 1fr 64px;
   }
   .bar-list-header .col-meta, .bar-row .meta-cell { display: none; }
 }

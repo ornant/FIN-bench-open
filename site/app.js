@@ -39,6 +39,31 @@ async function init() {
 
   bindControls();
   renderAll();
+
+  // Fix cross-page anchor navigation (e.g. methodology.html -> index.html#pareto)
+  // after async data render expands the leaderboard height above #pareto.
+  if (window.location.hash) {
+    requestAnimationFrame(() => {
+      const target = document.querySelector(window.location.hash);
+      if (target) {
+        target.scrollIntoView({ behavior: "instant", block: "start" });
+      }
+      syncNavActive();
+    });
+  }
+  window.addEventListener("hashchange", syncNavActive);
+}
+
+function syncNavActive() {
+  const hash = window.location.hash;
+  document.querySelectorAll(".nav .nav-link").forEach((link) => {
+    const href = link.getAttribute("href");
+    if (hash === "#pareto") {
+      link.classList.toggle("active", href === "#pareto");
+    } else if (href === "index.html" || href === "#pareto") {
+      link.classList.toggle("active", href === "index.html");
+    }
+  });
 }
 
 function bindControls() {
@@ -134,16 +159,21 @@ function renderBars() {
           </div>`;
       }
 
+      const iconHtml = window.renderModelIcon ? window.renderModelIcon(m.model_id, m.family) : "";
+
       return `
         <div class="bar-row-wrap">
           <div class="bar-row ${isOpen ? "expanded" : ""}" data-mid="${m.model_id}">
             <span class="rank-num"><span class="chev">▸</span>${idx + 1}</span>
-            <div class="model-info">
-              <span class="model-title">${m.display_name}${star}</span>
-              <span class="model-meta-sub">
-                <span class="weight-badge ${m.weights}">${m.weights === "open" ? "Open" : "Closed"}</span>
-                <span>${m.family}</span>
-              </span>
+            <div class="model-cell">
+              ${iconHtml}
+              <div class="model-info">
+                <span class="model-title">${m.display_name}${star}</span>
+                <span class="model-meta-sub">
+                  <span class="weight-badge ${m.weights}">${m.weights === "open" ? "Open" : "Closed"}</span>
+                  <span>${m.family}</span>
+                </span>
+              </div>
             </div>
             <div class="bar-track">
               <div class="bar-fill ${m.weights}" style="width:${Math.min(100, Math.max(0, score))}%"></div>
@@ -270,8 +300,9 @@ function renderPareto() {
     pt.addEventListener("mouseenter", (e) => {
       const m = models.find((x) => x.model_id === pt.dataset.mid);
       if (!m) return;
+      const iconHtml = window.renderModelIcon ? window.renderModelIcon(m.model_id, m.family) : "";
       tip.innerHTML =
-        `<strong>${m.display_name}</strong> (${m.weights === "open" ? "Open" : "Closed"})<br/>` +
+        `<div class="tooltip-head">${iconHtml}<strong>${m.display_name}</strong></div>` +
         `Score: <strong>${fmt(m.composite_score, 1)}</strong> (${fmt(m.ci_95_low, 1)}–${fmt(m.ci_95_high, 1)})<br/>` +
         `Cost / 1M Fi words*: <strong>$${fmt(m.cost_per_1m_finnish_words_usd, 2)}</strong><br/>` +
         `Tokenizer: ${fmt(m.tokens_per_finnish_word, 2)} tok/word` +
