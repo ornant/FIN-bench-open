@@ -685,16 +685,18 @@ code {
 
 .equation {
   margin: 18px 0;
-  padding: 14px 18px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  padding: 16px 20px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
   border-left: 3px solid var(--emerald);
   border-radius: 6px;
-  font-family: var(--font-mono);
-  font-size: 0.86rem;
+  font-size: 1rem;
   text-align: center;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
+.equation .katex-display { margin: 0; }
+.paper-body .katex { font-size: 1.02em; }
 
 .example-grid {
   display: grid;
