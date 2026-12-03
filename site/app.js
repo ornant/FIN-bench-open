@@ -80,10 +80,10 @@ function bindControls() {
     state.metric = e.target.value;
     const titleEl = document.getElementById("chart-title");
     if (state.metric === "overall") {
-      titleEl.textContent = "Overall Score";
+      titleEl.textContent = "Leaderboard";
     } else {
       const pinfo = state.data.pillars?.[state.metric];
-      titleEl.textContent = pinfo ? `${pinfo.label} (${pinfo.label_fi})` : state.metric;
+      titleEl.textContent = pinfo ? `Leaderboard — ${pinfo.label}` : state.metric;
     }
     renderBars();
   });
@@ -159,21 +159,16 @@ function renderBars() {
           </div>`;
       }
 
-      const iconHtml = window.renderModelIcon ? window.renderModelIcon(m.model_id, m.family) : "";
-
       return `
         <div class="bar-row-wrap">
           <div class="bar-row ${isOpen ? "expanded" : ""}" data-mid="${m.model_id}">
             <span class="rank-num"><span class="chev">▸</span>${idx + 1}</span>
-            <div class="model-cell">
-              ${iconHtml}
-              <div class="model-info">
-                <span class="model-title">${m.display_name}${star}</span>
-                <span class="model-meta-sub">
-                  <span class="weight-badge ${m.weights}">${m.weights === "open" ? "Open" : "Closed"}</span>
-                  <span>${m.family}</span>
-                </span>
-              </div>
+            <div class="model-info">
+              <span class="model-title">${m.display_name}${star}</span>
+              <span class="model-meta-sub">
+                <span class="weight-badge ${m.weights}">${m.weights === "open" ? "Open" : "Closed"}</span>
+                <span>${m.family}</span>
+              </span>
             </div>
             <div class="bar-track">
               <div class="bar-fill ${m.weights}" style="width:${Math.min(100, Math.max(0, score))}%"></div>
@@ -300,9 +295,8 @@ function renderPareto() {
     pt.addEventListener("mouseenter", (e) => {
       const m = models.find((x) => x.model_id === pt.dataset.mid);
       if (!m) return;
-      const iconHtml = window.renderModelIcon ? window.renderModelIcon(m.model_id, m.family) : "";
       tip.innerHTML =
-        `<div class="tooltip-head">${iconHtml}<strong>${m.display_name}</strong></div>` +
+        `<strong>${m.display_name}</strong> (${m.weights === "open" ? "Open" : "Closed"})<br/>` +
         `Score: <strong>${fmt(m.composite_score, 1)}</strong> (${fmt(m.ci_95_low, 1)}–${fmt(m.ci_95_high, 1)})<br/>` +
         `Cost / 1M Fi words*: <strong>$${fmt(m.cost_per_1m_finnish_words_usd, 2)}</strong><br/>` +
         `Tokenizer: ${fmt(m.tokens_per_finnish_word, 2)} tok/word` +

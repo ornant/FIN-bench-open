@@ -20,9 +20,9 @@
   --purple-border: #ddd6fe;
   --amber: #d97706;
 
-  /* Rich two-hue gradients with matched visual depth */
+  /* Rich two-hue gradients with matched, calm editorial depth */
   --open-gradient: linear-gradient(90deg, #1d5fd1 0%, #059669 100%);
-  --closed-gradient: linear-gradient(90deg, #4f46e5 0%, #9333ea 52%, #c026d3 100%);
+  --closed-gradient: linear-gradient(90deg, #5258b8 0%, #8b4c9e 100%);
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
@@ -140,20 +140,20 @@ code {
 }
 
 /* Intro */
-.main-content { padding-top: 40px; padding-bottom: 64px; }
-.intro { margin-bottom: 34px; }
+.main-content { padding-top: 36px; padding-bottom: 64px; }
+.intro { margin-bottom: 30px; }
 .intro h1 {
-  margin: 0 0 10px;
-  font-size: 1.95rem;
+  margin: 0 0 8px;
+  font-size: 1.55rem;
   font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
 }
 .lead {
   margin: 0;
-  max-width: 720px;
+  max-width: 740px;
   color: var(--text-secondary);
-  font-size: 1rem;
+  font-size: 0.96rem;
 }
 .notice {
   margin-top: 16px;
@@ -246,7 +246,7 @@ code {
 /* Horizontal Bar Leaderboard */
 .bar-list-header {
   display: grid;
-  grid-template-columns: 34px 256px 1fr 76px 98px 72px;
+  grid-template-columns: 34px 232px 1fr 76px 98px 72px;
   gap: 12px;
   align-items: center;
   padding: 0 10px 8px;
@@ -265,7 +265,7 @@ code {
 }
 .bar-row {
   display: grid;
-  grid-template-columns: 34px 256px 1fr 76px 98px 72px;
+  grid-template-columns: 34px 232px 1fr 76px 98px 72px;
   gap: 12px;
   align-items: center;
   padding: 11px 10px;
@@ -288,31 +288,6 @@ code {
   transition: transform 0.15s;
 }
 .bar-row.expanded .chev { transform: rotate(90deg); color: var(--blue); }
-
-/* Model cell with provider icon */
-.model-cell {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.model-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  border: 1px solid rgba(15, 23, 42, 0.07);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.model-icon svg { width: 16px; height: 16px; display: block; }
-.model-icon-fallback {
-  background: #f3f4f6;
-  color: var(--text-secondary);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
 
 .model-info {
   min-width: 0;
@@ -676,18 +651,6 @@ code {
   max-width: 260px;
   box-shadow: 0 6px 20px rgba(0,0,0,0.16);
 }
-.tooltip-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 4px;
-}
-.tooltip .model-icon {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-}
-.tooltip .model-icon svg { width: 13px; height: 13px; }
 
 /* Footer (pixel-identical structure across all pages) */
 .site-footer {
