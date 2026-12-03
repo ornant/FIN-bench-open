@@ -1,4 +1,4 @@
-/* FIN-bench-open — Minimal Horizontal Bar Leaderboard + Pareto Frontier */
+/* FIN-bench-open — Minimal Horizontal Bar Leaderboard + Colored Pareto Frontier */
 
 const state = {
   data: null,
@@ -29,7 +29,6 @@ async function init() {
   document.getElementById("meta-stamp").textContent =
     `${new Date(d.generated_at).toISOString().slice(0, 10)} · SHA ${String(d.dataset_sha256 || "").slice(0, 8)}`;
 
-  // Populate pillar selector
   const sel = document.getElementById("pillar-select");
   Object.entries(d.pillars || {}).forEach(([pid, pinfo]) => {
     const opt = document.createElement("option");
@@ -99,9 +98,10 @@ function renderBars() {
     .map((m, idx) => {
       const score = getScore(m);
       const isOverall = state.metric === "overall";
-      const halfCi = isOverall && m.ci_95_high != null && m.ci_95_low != null
-        ? (m.ci_95_high - m.ci_95_low) / 2
-        : null;
+      const halfCi =
+        isOverall && m.ci_95_high != null && m.ci_95_low != null
+          ? (m.ci_95_high - m.ci_95_low) / 2
+          : null;
       const ciHtml =
         isOverall && m.ci_95_low != null && m.ci_95_high != null
           ? `<div class="ci-whisker" style="left:${Math.max(0, m.ci_95_low)}%;width:${Math.max(0.4, m.ci_95_high - m.ci_95_low)}%"></div>`
@@ -117,7 +117,7 @@ function renderBars() {
             return `
               <div class="drawer-item">
                 <div class="drawer-top"><span>${pinfo.label}</span><strong>${fmt(pv, 1)}</strong></div>
-                <div class="drawer-track"><div class="drawer-fill" style="width:${Math.min(100, pv)}%"></div></div>
+                <div class="drawer-track"><div class="drawer-fill ${m.weights}" style="width:${Math.min(100, pv)}%"></div></div>
               </div>`;
           })
           .join("");
@@ -136,12 +136,12 @@ function renderBars() {
 
       return `
         <div class="bar-row-wrap">
-          <div class="bar-row" data-mid="${m.model_id}">
-            <span class="rank-num">${idx + 1}</span>
+          <div class="bar-row ${isOpen ? "expanded" : ""}" data-mid="${m.model_id}">
+            <span class="rank-num"><span class="chev">▸</span>${idx + 1}</span>
             <div class="model-info">
               <span class="model-title">${m.display_name}${star}</span>
               <span class="model-meta-sub">
-                <span class="weight-badge">${m.weights === "open" ? "Open" : "Closed"}</span>
+                <span class="weight-badge ${m.weights}">${m.weights === "open" ? "Open" : "Closed"}</span>
                 <span>${m.family}</span>
               </span>
             </div>
@@ -179,11 +179,11 @@ function renderPareto() {
     return;
   }
 
-  const W = 900, H = 380, pad = { t: 24, r: 36, b: 52, l: 58 };
+  const W = 900, H = 370, pad = { t: 22, r: 42, b: 50, l: 58 };
   const costs = models.map((m) => m.cost_per_1m_finnish_words_usd);
   const scores = models.map((m) => m.composite_score);
-  const minLogX = Math.log10(Math.max(0.04, Math.min(...costs) * 0.75));
-  const maxLogX = Math.log10(Math.max(...costs) * 1.45);
+  const minLogX = Math.log10(Math.max(0.04, Math.min(...costs) * 0.72));
+  const maxLogX = Math.log10(Math.max(...costs) * 1.55);
   const minY = Math.max(0, Math.floor((Math.min(...scores) - 4) / 5) * 5);
   const maxY = Math.min(100, Math.ceil((Math.max(...scores) + 3) / 5) * 5);
 
@@ -206,7 +206,7 @@ function renderPareto() {
 
   let svg = `<svg viewBox="0 0 ${W} ${H}">`;
 
-  // Crisp hairlines
+  // Hairline grid
   yTicks.forEach((y) => {
     const yy = sy(y);
     svg += `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="#f3f4f6" />`;
@@ -225,22 +225,40 @@ function renderPareto() {
   svg += `<text x="${(W + pad.l - pad.r) / 2}" y="${H - 10}" text-anchor="middle" font-size="12" font-weight="500" fill="#4b5563">Effective Cost per 1M Finnish Words (USD, log scale)</text>`;
   svg += `<text transform="rotate(-90)" x="${-(H - pad.b + pad.t) / 2}" y="18" text-anchor="middle" font-size="12" font-weight="500" fill="#4b5563">Overall Score</text>`;
 
-  // Pareto line
+  // Amber dashed Pareto frontier curve
   if (paretoPts.length >= 2) {
-    svg += `<path d="${pathD}" fill="none" stroke="#b45309" stroke-width="1.8" stroke-dasharray="4,4" />`;
+    svg += `<path d="${pathD}" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="5,4" opacity="0.9" />`;
   }
 
-  // Points
-  models.forEach((m) => {
+  // Non-pareto points first, then pareto points on top
+  const ordered = [
+    ...models.filter((m) => !m.is_pareto_optimal),
+    ...paretoPts,
+  ];
+  const placedLabels = [];
+
+  ordered.forEach((m) => {
     const cx = sx(m.cost_per_1m_finnish_words_usd);
     const cy = sy(m.composite_score);
-    const fill = m.weights === "open" ? "#111827" : "#9ca3af";
-    const stroke = m.is_pareto_optimal ? "#b45309" : "#ffffff";
-    const sw = m.is_pareto_optimal ? 2.2 : 1.5;
-    const r = m.is_pareto_optimal ? 6 : 5;
+    const fill = m.weights === "open" ? "#059669" : "#6d28d9";
+    const stroke = m.is_pareto_optimal ? "#d97706" : "#ffffff";
+    const sw = m.is_pareto_optimal ? 2.4 : 1.5;
+    const r = m.is_pareto_optimal ? 6.5 : 5.2;
     svg += `<circle class="pt" data-mid="${m.model_id}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" style="cursor:pointer" />`;
+
     if (m.is_pareto_optimal) {
-      svg += `<text x="${(cx + 9).toFixed(1)}" y="${(cy + 3).toFixed(1)}" font-size="11" font-weight="500" fill="#111827">${m.display_name}</text>`;
+      const nearRight = cx > W - pad.r - 135;
+      let lx = nearRight ? cx - 10 : cx + 10;
+      let ly = cy - 6;
+      const anchor = nearRight ? "end" : "start";
+      // Light anti-overlap stagger if two Pareto labels sit close together
+      for (const prev of placedLabels) {
+        if (Math.abs(prev.x - lx) < 110 && Math.abs(prev.y - ly) < 14) {
+          ly = prev.y + 15;
+        }
+      }
+      placedLabels.push({ x: lx, y: ly });
+      svg += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="11" font-weight="600" fill="#111827">${m.display_name}</text>`;
     }
   });
 
