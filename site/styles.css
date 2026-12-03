@@ -20,9 +20,9 @@
   --purple-border: #ddd6fe;
   --amber: #d97706;
 
-  /* Rich two-hue gradients with matched, calm editorial depth */
+  /* Clean two-stop gradients with matched editorial depth */
   --open-gradient: linear-gradient(90deg, #1d5fd1 0%, #059669 100%);
-  --closed-gradient: linear-gradient(90deg, #5258b8 0%, #8b4c9e 100%);
+  --closed-gradient: linear-gradient(90deg, #4f46e5 0%, #8b5cf6 100%);
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
