@@ -9,6 +9,7 @@ TaskType = Literal[
     "mc_reasoning",
     "extractive_qa",
     "math_gen",
+    "math_symbolic",
     "instruction_following",
     "native_gen",
 ]
