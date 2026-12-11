@@ -633,12 +633,18 @@ code {
 }
 .abstract p { margin: 0; font-size: 0.94rem; }
 
+.paper-body section[id] {
+  margin-top: 34px;
+  scroll-margin-top: 84px;
+}
 .paper-body h2 {
   margin: 34px 0 10px;
   font-size: 1.22rem;
   font-weight: 650;
   letter-spacing: -0.015em;
-  scroll-margin-top: 96px;
+}
+.paper-body section[id] > h2:first-child {
+  margin-top: 0;
 }
 .paper-body h3 {
   margin: 22px 0 8px;
@@ -869,6 +875,7 @@ code {
 
   .meta-right { margin-left: 0; width: 100%; }
   .paper { padding-top: 28px; padding-bottom: 56px; }
+  .paper-body section[id] { scroll-margin-top: 116px; }
   .paper-header h1 { font-size: 1.4rem; }
   .abstract { padding: 14px 14px; }
   .example-grid { grid-template-columns: 1fr; }
