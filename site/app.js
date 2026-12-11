@@ -145,6 +145,14 @@ function getScore(m) {
   return m.pillars?.[state.metric] ?? 0;
 }
 
+function getCiBounds(m) {
+  if (state.metric === "overall") {
+    return m.ci_95_low != null && m.ci_95_high != null ? [m.ci_95_low, m.ci_95_high] : null;
+  }
+  const pair = m.pillar_cis?.[state.metric];
+  return Array.isArray(pair) && pair.length === 2 ? pair : null;
+}
+
 function renderAll() {
   renderBars();
   renderPareto();
@@ -163,15 +171,11 @@ function renderBars() {
   container.innerHTML = rows
     .map((m, idx) => {
       const score = getScore(m);
-      const isOverall = state.metric === "overall";
-      const halfCi =
-        isOverall && m.ci_95_high != null && m.ci_95_low != null
-          ? (m.ci_95_high - m.ci_95_low) / 2
-          : null;
-      const ciHtml =
-        isOverall && m.ci_95_low != null && m.ci_95_high != null
-          ? `<div class="ci-whisker" style="left:${Math.max(0, m.ci_95_low)}%;width:${Math.max(0.4, m.ci_95_high - m.ci_95_low)}%"></div>`
-          : "";
+      const ci = getCiBounds(m);
+      const halfCi = ci ? (ci[1] - ci[0]) / 2 : null;
+      const ciHtml = ci
+        ? `<div class="ci-whisker" style="left:${Math.max(0, ci[0])}%;width:${Math.max(0.4, Math.min(100, ci[1]) - Math.max(0, ci[0]))}%"></div>`
+        : "";
       const star = m.is_pareto_optimal ? `<span class="pareto-mark" title="${T("legend_pareto")}">★</span>` : "";
       const weightText = m.weights === "open" ? T("badge_open") : T("badge_closed");
       const isOpen = state.expanded.has(m.model_id);
@@ -183,8 +187,13 @@ function renderBars() {
         const pillarCards = Object.entries(pillars)
           .map(([pid, pinfo]) => {
             const pv = m.pillars?.[pid] ?? 0;
+            const pci = m.pillar_cis?.[pid];
+            const tip =
+              Array.isArray(pci) && pci.length === 2
+                ? `${pillarLabel(pinfo, pid)}: ${fmt(pv, 1)} ± ${fmt((pci[1] - pci[0]) / 2, 1)} (95% CI: ${fmt(pci[0], 1)}–${fmt(pci[1], 1)})`
+                : `${pillarLabel(pinfo, pid)}: ${fmt(pv, 1)}`;
             return `
-              <div class="drawer-item">
+              <div class="drawer-item" title="${tip}">
                 <div class="drawer-top"><span>${pillarLabel(pinfo, pid)}</span><strong>${fmt(pv, 1)}</strong></div>
                 <div class="drawer-track"><div class="drawer-fill ${m.weights}" style="width:${Math.min(100, pv)}%"></div></div>
               </div>`;
