@@ -247,7 +247,9 @@ function renderBars() {
 
 function renderPareto() {
   const el = document.getElementById("pareto-chart");
-  const models = getFilteredModels().filter((m) => m.cost_per_1m_finnish_words_usd > 0);
+  const filtered = getFilteredModels();
+  const models = filtered.filter((m) => m.cost_per_1m_finnish_words_usd > 0 && !m.is_free_tier);
+  const freeModels = filtered.filter((m) => m.is_free_tier || m.cost_per_1m_finnish_words_usd === 0);
   if (!models.length) {
     el.innerHTML = `<p class="caption">${T("pareto_empty")}</p>`;
     return;
@@ -263,7 +265,7 @@ function renderPareto() {
 
   const costs = models.map((m) => m.cost_per_1m_finnish_words_usd);
   const scores = models.map((m) => m.composite_score);
-  const minLogX = Math.log10(Math.max(0.04, Math.min(...costs) * 0.72));
+  const minLogX = Math.log10(Math.max(0.01, Math.min(...costs) * 0.72));
   const maxLogX = Math.log10(Math.max(...costs) * 1.55);
   const minY = Math.max(0, Math.floor((Math.min(...scores) - 4) / 5) * 5);
   const maxY = Math.min(100, Math.ceil((Math.max(...scores) + 3) / 5) * 5);
@@ -278,7 +280,7 @@ function renderPareto() {
     .map((m, i) => `${i === 0 ? "M" : "L"} ${sx(m.cost_per_1m_finnish_words_usd).toFixed(1)} ${sy(m.composite_score).toFixed(1)}`)
     .join(" ");
 
-  const allXTicks = isCompact ? [0.1, 0.5, 1, 5, 10] : [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20];
+  const allXTicks = isCompact ? [0.02, 0.1, 0.5, 1, 5, 10] : [0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20];
   const xTicks = allXTicks.filter((v) => Math.log10(v) >= minLogX && Math.log10(v) <= maxLogX);
   const yStep = maxY - minY > 30 ? 10 : 5;
   const yTicks = [];
@@ -297,8 +299,9 @@ function renderPareto() {
   });
   xTicks.forEach((x) => {
     const xx = sx(x);
+    const xLabel = LANG() === "fi" ? String(x).replace(".", ",") : String(x);
     svg += `<line x1="${xx}" y1="${pad.t}" x2="${xx}" y2="${H - pad.b}" stroke="#f3f4f6" />`;
-    svg += `<text x="${xx}" y="${H - pad.b + 17}" text-anchor="middle" font-size="${tickSize}" fill="#6b7280">$${x}</text>`;
+    svg += `<text x="${xx}" y="${H - pad.b + 17}" text-anchor="middle" font-size="${tickSize}" fill="#6b7280">$${xLabel}</text>`;
   });
 
   svg += `<line x1="${pad.l}" y1="${H - pad.b}" x2="${W - pad.r}" y2="${H - pad.b}" stroke="#d1d5db" />`;
@@ -341,6 +344,10 @@ function renderPareto() {
   });
 
   svg += `</svg>`;
+  if (freeModels.length > 0) {
+    const names = freeModels.map((m) => m.display_name).join(", ");
+    svg += `<p class="caption" style="margin:8px 0 0;font-size:0.78rem;">${T("pareto_free_note").replace("{models}", names)}</p>`;
+  }
   el.innerHTML = svg;
 
   const tip = document.getElementById("tooltip");

@@ -57,12 +57,14 @@ def get_model_prices_per_m(
 
 
 def _resolve_reasoning_payload(spec: str) -> dict[str, Any] | None:
-    """Convert config reasoning spec ('off', 'disabled', 'none', 'minimal', 'low', 'medium', 'high', 'max_tokens:128') to OpenRouter payload."""
+    """Convert config reasoning spec ('off', 'disabled', 'enabled', 'none', 'minimal', 'low', 'medium', 'high', 'max_tokens:128') to OpenRouter payload."""
     spec = (spec or "off").strip().lower()
     if spec in {"off", "default", ""}:
         return None
     if spec == "disabled":
         return {"enabled": False}
+    if spec == "enabled":
+        return {"enabled": True}
     if spec.startswith("max_tokens:"):
         n = int(spec.split(":", 1)[1])
         return {"max_tokens": n}
@@ -74,7 +76,7 @@ def _resolve_reasoning_payload(spec: str) -> dict[str, Any] | None:
 def build_request_body(model: ModelConfig, item: EvalItem, use_model_id: str | None = None) -> dict[str, Any]:
     """Construct a compliant OpenRouter Chat Completions payload for a specific (model, item)."""
     target_id = use_model_id or model.effective_model_id
-    reasoning_spec = model.mc_reasoning if item.reasoning_tier == "mc" else model.hard_reasoning
+    reasoning_spec = (model.mc_reasoning if item.reasoning_tier == "mc" else model.hard_reasoning).strip().lower()
     reasoning_obj = _resolve_reasoning_payload(reasoning_spec)
 
     # Guard against reasoning models exhausting max_tokens inside thought blocks before emitting the final answer
@@ -85,7 +87,7 @@ def build_request_body(model: ModelConfig, item: EvalItem, use_model_id: str | N
         and reasoning_obj.get("effort") != "none"
         and reasoning_obj.get("max_tokens", 999) > 1
     )
-    if active_reasoning or (reasoning_spec == "default" and item.reasoning_tier == "mc"):
+    if active_reasoning or reasoning_spec == "default":
         if item.reasoning_tier == "mc":
             max_tokens = max(max_tokens, 512)
         else:
@@ -300,7 +302,7 @@ async def run_model_live(
     *,
     catalog: dict[str, dict[str, Any]] | None = None,
     concurrency: int = 8,
-    max_total_remaining_usd: float = 19.50,
+    max_total_remaining_usd: float = 35.00,
     progress_cb=None,
 ) -> tuple[int, float, int]:
     """Run all uncached items for a model via live Chat Completions with hard budget stops.
@@ -413,15 +415,22 @@ def submit_model_batch(
     api_key: str,
     chunk_size: int = 1000,
 ) -> list[dict[str, Any]]:
-    """Submit uncached items to OpenRouter POST /api/v1/batches and persist job IDs."""
+    """Submit uncached items to OpenRouter POST /api/v1/batches, skipping any items already in active unsynced jobs."""
     cached = load_cached_records(cache_path)
-    pending = [it for it in items if it.item_id not in cached]
-    if not pending:
-        return []
-
     batch_state_dir.mkdir(parents=True, exist_ok=True)
     state_file = batch_state_dir / f"{model.slug}.json"
     existing_jobs: list[dict[str, Any]] = json.loads(state_file.read_text()) if state_file.exists() else []
+
+    # Guard against accidental double-submission / double-billing before batch-sync runs
+    in_flight_ids: set[str] = set()
+    for job in existing_jobs:
+        if not job.get("synced") and job.get("status") not in {"failed", "expired", "cancelled"}:
+            in_flight_ids.update(job.get("item_ids") or [])
+
+    pending = [it for it in items if it.item_id not in cached and it.item_id not in in_flight_ids]
+    if not pending:
+        return []
+
     eff_id = model.effective_model_id
 
     new_jobs = []
@@ -437,6 +446,7 @@ def submit_model_batch(
             ]
             payload = {
                 "endpoint": "/v1/chat/completions",
+                "completion_window": "24h",
                 "model": eff_id,
                 "requests": reqs,
             }
@@ -448,6 +458,7 @@ def submit_model_batch(
                 "model_id": model.id,
                 "effective_model_id": eff_id,
                 "num_requests": len(chunk),
+                "item_ids": [it.item_id for it in chunk],
                 "submitted_at": datetime.now(timezone.utc).isoformat(),
                 "status": job.get("status", "validating"),
                 "synced": False,
@@ -457,6 +468,117 @@ def submit_model_batch(
 
     state_file.write_text(json.dumps(existing_jobs, indent=2) + "\n", encoding="utf-8")
     return new_jobs
+
+
+def submit_judge_batch(
+    judge_model_id: str,
+    requests_spec: list[dict[str, Any]],
+    batch_state_path: Path,
+    api_key: str,
+    chunk_size: int = 1000,
+) -> list[dict[str, Any]]:
+    """Submit Native Finnish LLM-as-a-Judge prompts to OpenRouter :batch API (50% discount) with double-submit guard."""
+    batch_state_path.parent.mkdir(parents=True, exist_ok=True)
+    existing_jobs: list[dict[str, Any]] = json.loads(batch_state_path.read_text()) if batch_state_path.exists() else []
+    in_flight: set[str] = set()
+    for job in existing_jobs:
+        if not job.get("synced") and job.get("status") not in {"failed", "expired", "cancelled"}:
+            in_flight.update(job.get("custom_ids") or [])
+
+    pending = [r for r in requests_spec if r["custom_id"] not in in_flight]
+    if not pending:
+        return []
+
+    new_jobs = []
+    with httpx.Client(base_url=OPENROUTER_BASE, headers=_headers(api_key), timeout=120.0) as client:
+        for start in range(0, len(pending), chunk_size):
+            chunk = pending[start : start + chunk_size]
+            payload = {
+                "endpoint": "/v1/chat/completions",
+                "completion_window": "24h",
+                "model": judge_model_id,
+                "requests": chunk,
+            }
+            resp = client.post("/batches", json=payload)
+            resp.raise_for_status()
+            job = resp.json()
+            meta = {
+                "batch_id": job.get("id") or job.get("data", {}).get("id"),
+                "judge_model": judge_model_id,
+                "num_requests": len(chunk),
+                "custom_ids": [r["custom_id"] for r in chunk],
+                "submitted_at": datetime.now(timezone.utc).isoformat(),
+                "status": job.get("status", "validating"),
+                "synced": False,
+            }
+            existing_jobs.append(meta)
+            new_jobs.append(meta)
+
+    batch_state_path.write_text(json.dumps(existing_jobs, indent=2) + "\n", encoding="utf-8")
+    return new_jobs
+
+
+def sync_judge_batches(
+    batch_state_path: Path,
+    judge_dir: Path,
+    api_key: str,
+    parse_fn,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Poll judge :batch jobs and append parsed JSON scores into raw_runs/judge/<slug>.jsonl."""
+    if not batch_state_path.exists():
+        return [], 0, 0
+    jobs = json.loads(batch_state_path.read_text(encoding="utf-8"))
+    judge_dir.mkdir(parents=True, exist_ok=True)
+    dirty = False
+    graded = 0
+    parse_failures = 0
+
+    with httpx.Client(base_url=OPENROUTER_BASE, headers=_headers(api_key), timeout=120.0) as client:
+        for job in jobs:
+            if job.get("synced"):
+                continue
+            bid = job["batch_id"]
+            resp = client.get(f"/batches/{bid}")
+            resp.raise_for_status()
+            info = resp.json()
+            status = info.get("status") or info.get("data", {}).get("status", "unknown")
+            job["status"] = status
+            dirty = True
+            if status != "completed":
+                continue
+
+            cursor = None
+            while True:
+                params = {"cursor": cursor} if cursor else {}
+                r_res = client.get(f"/batches/{bid}/results", params=params)
+                r_res.raise_for_status()
+                payload = r_res.json()
+                rows = payload.get("results") or payload.get("data") or []
+                for row in rows:
+                    cid = str(row.get("custom_id") or "")
+                    if "::" not in cid:
+                        continue
+                    slug, item_id = cid.split("::", 1)
+                    body = (row.get("response") or {}).get("body") or row.get("body") or {}
+                    content = (body.get("choices") or [{}])[0].get("message", {}).get("content", "")
+                    parsed = parse_fn(content)
+                    if not parsed:
+                        parse_failures += 1
+                        continue
+                    parsed["item_id"] = item_id
+                    parsed["judge_model"] = job.get("judge_model", "")
+                    j_path = judge_dir / f"{slug}.jsonl"
+                    with j_path.open("a", encoding="utf-8") as jf:
+                        jf.write(json.dumps(parsed, ensure_ascii=False) + "\n")
+                    graded += 1
+                cursor = payload.get("next_cursor")
+                if not cursor:
+                    break
+            job["synced"] = True
+
+    if dirty:
+        batch_state_path.write_text(json.dumps(jobs, indent=2) + "\n", encoding="utf-8")
+    return jobs, graded, parse_failures
 
 
 def sync_batches(
