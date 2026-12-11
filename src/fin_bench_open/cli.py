@@ -196,7 +196,7 @@ def cmd_eval(
     limit: Optional[int] = typer.Option(None, "--limit", help="Limit total items (great for testing)"),
     live_only: bool = typer.Option(False, "--live-only", help="Force live API even for batch-configured models"),
     concurrency: int = typer.Option(8, "--concurrency", help="Max concurrent live requests"),
-    max_total_usd: float = typer.Option(19.50, "--max-total-usd", help="Global hard USD stop across this run"),
+    max_total_usd: float = typer.Option(35.00, "--max-total-usd", help="Global hard USD stop across this run"),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt"),
 ) -> None:
     """Execute evaluations (live or :batch) with automatic JSONL resume and hard budget caps."""
@@ -468,10 +468,10 @@ def cmd_preview_site() -> None:
 
     summaries = []
     for idx, m in enumerate(models):
-        base = 76.0 if m.weights == "closed" else 71.0
-        if any(k in m.id for k in ("sonnet", "gpt-6.2", "hydrogen", "v4-pro", "large-4", "gemma-4", "glm-5.3")):
-            base += 8.0
-        score = round(min(94.0, max(54.0, base + rng.uniform(-5.0, 5.5))), 2)
+        base = 73.0 if m.weights == "closed" else 68.0
+        if any(k in m.id for k in ("opus", "neon", "gpt-6.2", "glm-5.4", "kimi-k3.1", "minimax-m4", "ergo", "large-4")):
+            base += 9.5
+        score = round(min(91.0, max(48.0, base + rng.uniform(-5.5, 5.5))), 2)
         pillars = {
             pid: round(min(97.0, max(45.0, score + rng.uniform(-7.0, 7.0))), 2)
             for pid in manifest["pillars"]
