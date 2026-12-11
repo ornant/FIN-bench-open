@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FIN-bench-open — Finnish Language Benchmark</title>
-  <meta name="description" content="Open, reproducible frontier-hard Finnish language benchmark and Pareto cost-performance leaderboard for open weight models, inspired by FIN-bench-v2." />
+  <meta name="description" content="Open, reproducible Finnish language evaluation suite and cost-performance leaderboard for open weight models, inspired by FIN-bench-v2." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -53,7 +53,7 @@
     <section class="intro">
       <h1 data-i18n="hero_h1">Finnish Language Benchmark for Open Weight Models</h1>
       <p class="lead" data-i18n-html="hero_lead">
-        Evaluating leading open weight models in Finnish across 6 frontier-hard pillars (15 tasks, 1,818 prompts), alongside closed frontier models as reference baselines. Built for engineers, companies, and researchers to compare model performance and cost-effectiveness on Finnish tasks. Inspired by <strong>FIN-bench-v2</strong> and combining <strong>LumiOpen</strong>, <strong>Lingsoft</strong>, <strong>INCLUDE-FI</strong> native Finnish exams, and an original <strong>Hard Native Finnish</strong> suite.
+        Evaluating leading open weight models in Finnish across 6 capability categories (15 tasks, 1,818 prompts), alongside closed frontier models as reference baselines. Built for engineers, companies, and researchers to compare model performance and cost-effectiveness on Finnish tasks. Inspired by <strong>FIN-bench-v2</strong> and combining <strong>LumiOpen</strong>, <strong>Lingsoft</strong>, <strong>INCLUDE-FI</strong> native Finnish exams, and an original <strong>Native Finnish</strong> suite.
       </p>
       <div id="demo-banner" class="notice hidden" data-i18n-html="demo_banner">
         <strong>Preview data:</strong> Illustrative placeholder values shown until live OpenRouter evaluations are run (<code>finbench eval &amp;&amp; finbench aggregate</code>).
@@ -65,7 +65,7 @@
       <div class="block-head">
         <div>
           <h2 id="chart-title" data-i18n="lb_title">Leaderboard</h2>
-          <p class="caption" id="chart-caption" data-i18n="lb_caption">Chance-normalized macro average (0–100) across 6 Finnish pillars with 95% paired bootstrap confidence intervals. Click any model row to inspect pillar scores.</p>
+          <p class="caption" id="chart-caption" data-i18n="lb_caption">Chance-normalized macro average (0–100) across 6 Finnish capability categories with 95% paired bootstrap confidence intervals. Click any model row to inspect category scores.</p>
         </div>
         <div class="toolbar">
           <div class="segmented" id="weight-filter" role="group" aria-label="Filter models">
@@ -85,8 +85,8 @@
         <span class="col-model" data-i18n="col_model">Model</span>
         <span class="col-bar" data-i18n="col_bar">Score (0–100, 95% CI)</span>
         <span class="col-score" data-i18n="col_score">Score</span>
-        <span class="col-meta" data-i18n="col_cost" data-i18n-title="col_cost_title" title="Endpoint cost for 1M input + 330k output Finnish words (accounts for model tokenizer fertility)">$/1M Fi words*</span>
-        <span class="col-meta col-tok" data-i18n="col_tok" data-i18n-title="col_tok_title" title="Model-intrinsic tokens per Finnish word (lower = less tokenizer tax)">Tok/word</span>
+        <span class="col-meta" data-i18n="col_cost" data-i18n-title="col_cost_title" title="Endpoint cost for 1M input + 330k output Finnish words (accounts for model tokenizer fertility)">$/1M FI words*</span>
+        <span class="col-meta col-tok" data-i18n="col_tok" data-i18n-title="col_tok_title" title="Model-intrinsic tokens per Finnish word (tokenizer fertility; lower = more efficient tokenization)">Tok/word</span>
       </div>
 
       <div id="bar-leaderboard" class="bar-list"></div>
@@ -124,7 +124,7 @@
       <div>
         <h2 data-i18n="teaser_title">Methodology</h2>
         <p class="caption" data-i18n-html="teaser_caption">
-          Full documentation covering why we moved beyond saturated 2B tasks, deterministic option shuffling, prompt sensitivity (<code>p0–p4</code>), Finnish morphological scoring, chance normalization, paired bootstrap CIs, and model-intrinsic vs. hoster-dependent metrics.
+          Full documentation covering why we moved beyond saturated 2B-scale tasks, deterministic option shuffling, prompt sensitivity (<code>p0–p4</code>), Finnish morphological scoring, chance-corrected normalization, paired bootstrap CIs, and model-intrinsic vs. endpoint-dependent metrics.
         </p>
       </div>
       <a class="btn-outline" href="methodology.html" data-i18n="teaser_btn">Read Methodology →</a>

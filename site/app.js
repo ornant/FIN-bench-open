@@ -188,9 +188,10 @@ function renderBars() {
           .map(([pid, pinfo]) => {
             const pv = m.pillars?.[pid] ?? 0;
             const pci = m.pillar_cis?.[pid];
+            const ciLbl = lang() === "fi" ? "95 % CI" : "95% CI";
             const tip =
               Array.isArray(pci) && pci.length === 2
-                ? `${pillarLabel(pinfo, pid)}: ${fmt(pv, 1)} ± ${fmt((pci[1] - pci[0]) / 2, 1)} (95% CI: ${fmt(pci[0], 1)}–${fmt(pci[1], 1)})`
+                ? `${pillarLabel(pinfo, pid)}: ${fmt(pv, 1)} ± ${fmt((pci[1] - pci[0]) / 2, 1)} (${ciLbl}: ${fmt(pci[0], 1)}–${fmt(pci[1], 1)})`
                 : `${pillarLabel(pinfo, pid)}: ${fmt(pv, 1)}`;
             return `
               <div class="drawer-item" title="${tip}">
