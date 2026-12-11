@@ -41,10 +41,13 @@ def fetch_live_catalog(timeout: float = 20.0) -> dict[str, dict[str, Any]]:
 
 
 def get_model_prices_per_m(
-    model: ModelConfig, catalog: dict[str, dict[str, Any]] | None = None
+    model: ModelConfig,
+    catalog: dict[str, dict[str, Any]] | None = None,
+    *,
+    use_live_id: bool = False,
 ) -> tuple[float, float, str]:
-    """Return (price_in_per_M, price_out_per_M, price_source) for model.effective_model_id."""
-    eff_id = model.effective_model_id
+    """Return (price_in_per_M, price_out_per_M, price_source) for live or batch model ID."""
+    eff_id = model.id if use_live_id else model.effective_model_id
     if catalog and eff_id in catalog:
         p = catalog[eff_id].get("pricing") or {}
         try:
@@ -53,6 +56,8 @@ def get_model_prices_per_m(
             return pin, pout, "live-api"
         except (TypeError, ValueError):
             pass
+    if use_live_id and model.live_ref_price_in is not None and model.live_ref_price_out is not None:
+        return model.live_ref_price_in, model.live_ref_price_out, "config-live-ref"
     return model.ref_price_in, model.ref_price_out, "config-ref"
 
 
@@ -89,9 +94,9 @@ def build_request_body(model: ModelConfig, item: EvalItem, use_model_id: str | N
     )
     if active_reasoning or reasoning_spec == "default":
         if item.reasoning_tier == "mc":
-            max_tokens = max(max_tokens, 512)
+            max_tokens = max(max_tokens, 1024)
         else:
-            max_tokens = max(max_tokens, 1536)
+            max_tokens = max(max_tokens, 2048)
 
     body: dict[str, Any] = {
         "model": target_id,
@@ -114,6 +119,7 @@ def estimate_suite_costs(
     items: list[EvalItem],
     catalog: dict[str, dict[str, Any]] | None = None,
     judge_model_id: str = "google/gemini-4-neon:batch",
+    force_live: bool = False,
 ) -> dict[str, Any]:
     """Estimate exact min/expected/high-reasoning USD costs using actual dataset word counts + live prices."""
     mc_items = [it for it in items if it.reasoning_tier == "mc"]
@@ -149,7 +155,8 @@ def estimate_suite_costs(
     tot_high = 0.0
 
     for m in models:
-        pin, pout, src = get_model_prices_per_m(m, catalog)
+        is_live = force_live or (m.mode != "batch")
+        pin, pout, src = get_model_prices_per_m(m, catalog, use_live_id=is_live)
         # Estimate output tokens depending on whether MC has active reasoning
         mc_spec = (m.mc_reasoning or "off").strip().lower()
         if mc_spec in {"off", "none", "disabled", "max_tokens:1"}:
@@ -164,16 +171,16 @@ def estimate_suite_costs(
 
         cost_exp = in_tokens_m * pin + out_exp_m * pout
         cost_high = in_tokens_m * pin + out_high_m * pout
-        # Tiny 15-item live speed probe for batch models (~$0.01-$0.04)
+        # Small 10-item live generative throughput sample for batch models
         probe_cost = 0.0
-        if m.mode == "batch":
+        if not is_live:
             lpin = m.live_ref_price_in or (pin * 2)
             lpout = m.live_ref_price_out or (pout * 2)
             if catalog and m.id in catalog:
                 lp = catalog[m.id].get("pricing") or {}
                 lpin = float(lp.get("prompt", 0) or 0) * 1e6
                 lpout = float(lp.get("completion", 0) or 0) * 1e6
-            probe_cost = (15 * 220 / 1e6) * lpin + (15 * 80 / 1e6) * lpout
+            probe_cost = (10 * 220 / 1e6) * lpin + (10 * 400 / 1e6) * lpout
 
         tot_exp += cost_exp + probe_cost
         tot_high += cost_high + probe_cost
@@ -227,8 +234,8 @@ def estimate_suite_costs(
     }
 
 
-def load_cached_records(jsonl_path: Path) -> dict[str, RunRecord]:
-    """Load successful cached RunRecords keyed by item_id."""
+def load_cached_records(jsonl_path: Path, *, include_errors: bool = False) -> dict[str, RunRecord]:
+    """Load cached RunRecords keyed by item_id. Successful records always overwrite earlier errors."""
     records: dict[str, RunRecord] = {}
     if not jsonl_path.exists():
         return records
@@ -239,6 +246,8 @@ def load_cached_records(jsonl_path: Path) -> dict[str, RunRecord]:
             try:
                 rec = RunRecord.model_validate_json(line)
                 if rec.error is None:
+                    records[rec.item_id] = rec
+                elif include_errors and rec.item_id not in records:
                     records[rec.item_id] = rec
             except Exception:
                 continue
@@ -256,8 +265,11 @@ def _parse_completion_response(
     effective_id: str | None = None,
 ) -> RunRecord:
     choices = data.get("choices") or []
-    msg = choices[0].get("message", {}) if choices else {}
-    finish_reason = choices[0].get("finish_reason") if choices else None
+    first_choice = choices[0] if (choices and isinstance(choices[0], dict)) else {}
+    msg = first_choice.get("message") or {}
+    if not isinstance(msg, dict):
+        msg = {}
+    finish_reason = first_choice.get("finish_reason")
 
     content = msg.get("content") or ""
     if isinstance(content, list):
@@ -324,7 +336,7 @@ async def run_model_live(
     if not pending:
         return 0, 0.0, 0
 
-    pin, pout, _ = get_model_prices_per_m(model, catalog)
+    pin, pout, _ = get_model_prices_per_m(model, catalog, use_live_id=True)
     # Be gentle with :free endpoints
     eff_conc = min(concurrency, 2) if ":free" in model.id else concurrency
     sem = asyncio.Semaphore(eff_conc)
@@ -439,6 +451,8 @@ def submit_model_batch(
     if not pending:
         return []
 
+    # Per OpenRouter Batch API spec, POST /api/v1/batches requires the base model slug WITHOUT ':batch'.
+    base_model_id = model.id.removesuffix(":batch")
     eff_id = model.effective_model_id
 
     new_jobs = []
@@ -448,14 +462,14 @@ def submit_model_batch(
             reqs = [
                 {
                     "custom_id": it.item_id,
-                    "body": build_request_body(model, it, use_model_id=eff_id),
+                    "body": build_request_body(model, it, use_model_id=base_model_id),
                 }
                 for it in chunk
             ]
             payload = {
                 "endpoint": "/v1/chat/completions",
                 "completion_window": "24h",
-                "model": eff_id,
+                "model": base_model_id,
                 "requests": reqs,
             }
             resp = client.post("/batches", json=payload)
@@ -473,8 +487,9 @@ def submit_model_batch(
             }
             existing_jobs.append(job_meta)
             new_jobs.append(job_meta)
+            # Persist state immediately after EVERY chunk to prevent double-billing if a later chunk fails
+            state_file.write_text(json.dumps(existing_jobs, indent=2) + "\n", encoding="utf-8")
 
-    state_file.write_text(json.dumps(existing_jobs, indent=2) + "\n", encoding="utf-8")
     return new_jobs
 
 
@@ -485,7 +500,7 @@ def submit_judge_batch(
     api_key: str,
     chunk_size: int = 1000,
 ) -> list[dict[str, Any]]:
-    """Submit Native Finnish LLM-as-a-Judge prompts to OpenRouter :batch API (50% discount) with double-submit guard."""
+    """Submit Native Finnish LLM-as-a-Judge prompts to OpenRouter Batch API (~50% discount) with double-submit guard."""
     batch_state_path.parent.mkdir(parents=True, exist_ok=True)
     existing_jobs: list[dict[str, Any]] = json.loads(batch_state_path.read_text()) if batch_state_path.exists() else []
     in_flight: set[str] = set()
@@ -497,14 +512,21 @@ def submit_judge_batch(
     if not pending:
         return []
 
+    # Strip ':batch' suffix for POST /api/v1/batches payload (OpenRouter Batch API requires base slug)
+    base_judge_id = judge_model_id.removesuffix(":batch")
+
     new_jobs = []
     with httpx.Client(base_url=OPENROUTER_BASE, headers=_headers(api_key), timeout=120.0) as client:
         for start in range(0, len(pending), chunk_size):
-            chunk = pending[start : start + chunk_size]
+            chunk = []
+            for r in pending[start : start + chunk_size]:
+                body_copy = dict(r["body"])
+                body_copy["model"] = base_judge_id
+                chunk.append({"custom_id": r["custom_id"], "body": body_copy})
             payload = {
                 "endpoint": "/v1/chat/completions",
                 "completion_window": "24h",
-                "model": judge_model_id,
+                "model": base_judge_id,
                 "requests": chunk,
             }
             resp = client.post("/batches", json=payload)
@@ -521,8 +543,9 @@ def submit_judge_batch(
             }
             existing_jobs.append(meta)
             new_jobs.append(meta)
+            # Persist after every chunk to avoid double-billing on partial failures
+            batch_state_path.write_text(json.dumps(existing_jobs, indent=2) + "\n", encoding="utf-8")
 
-    batch_state_path.write_text(json.dumps(existing_jobs, indent=2) + "\n", encoding="utf-8")
     return new_jobs
 
 
@@ -568,7 +591,12 @@ def sync_judge_batches(
                         continue
                     slug, item_id = cid.split("::", 1)
                     body = (row.get("response") or {}).get("body") or row.get("body") or {}
-                    content = (body.get("choices") or [{}])[0].get("message", {}).get("content", "")
+                    choices = body.get("choices") or []
+                    first_ch = choices[0] if (choices and isinstance(choices[0], dict)) else {}
+                    msg = first_ch.get("message") or {}
+                    content = (msg.get("content") if isinstance(msg, dict) else "") or ""
+                    if isinstance(content, list):
+                        content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
                     parsed = parse_fn(content)
                     if not parsed:
                         parse_failures += 1
@@ -604,6 +632,8 @@ def sync_batches(
     summaries = []
     with httpx.Client(base_url=OPENROUTER_BASE, headers=_headers(api_key), timeout=120.0) as client:
         for state_file in sorted(batch_state_dir.glob("*.json")):
+            if state_file.name.startswith("_"):
+                continue
             jobs = json.loads(state_file.read_text(encoding="utf-8"))
             dirty = False
             for job in jobs:
@@ -620,7 +650,7 @@ def sync_batches(
 
                 if status == "completed":
                     model = models_by_id[job["model_id"]]
-                    pin, pout, _ = get_model_prices_per_m(model, catalog)
+                    pin, pout, _ = get_model_prices_per_m(model, catalog, use_live_id=False)
                     cache_path = raw_runs_dir / f"{model.slug}.jsonl"
                     cached = load_cached_records(cache_path)
 
@@ -638,9 +668,13 @@ def sync_batches(
                                 if not cid or cid in cached or cid not in items_by_id:
                                     continue
                                 item = items_by_id[cid]
-                                body = (row.get("response") or {}).get("body") or row.get("body") or {}
-                                err = row.get("error")
-                                if err or not body.get("choices"):
+                                resp_obj = row.get("response") or {}
+                                status_code = resp_obj.get("status_code")
+                                body = resp_obj.get("body") or row.get("body") or {}
+                                err = row.get("error") or (body.get("error") if isinstance(body, dict) else None)
+                                if not err and status_code is not None and int(status_code) != 200:
+                                    err = f"HTTP {status_code}: {str(body)[:240]}"
+                                if err or not (isinstance(body, dict) and body.get("choices")):
                                     rec = RunRecord(
                                         model_id=model.id,
                                         effective_model_id=job["effective_model_id"],
@@ -678,12 +712,18 @@ async def run_speed_probe(
     items: list[EvalItem],
     out_path: Path,
     api_key: str,
-    n_items: int = 15,
+    n_items: int = 10,
 ) -> dict[str, Any]:
-    """Run a tiny live speed probe (15 items) for a batch-evaluated model to capture latency & tok/s."""
+    """Run a live generative throughput sample (10 long-output items) for batch models so tok/s isn't inverted by 1-token MC."""
     if out_path.exists():
-        return json.loads(out_path.read_text(encoding="utf-8"))
-    probe_items = [it for it in items if not it.is_probe and it.reasoning_tier == "mc"][:n_items]
+        cached = json.loads(out_path.read_text(encoding="utf-8"))
+        if cached.get("probe_n", 0) > 0:
+            return cached
+    gen_items = [
+        it for it in items
+        if not it.is_probe and it.task_id in {"native_finnish_gen", "autoif_fi"}
+    ]
+    probe_items = gen_items[:n_items] if gen_items else [it for it in items if not it.is_probe][:n_items]
     latencies: list[float] = []
     tps_list: list[float] = []
     cost = 0.0
@@ -691,7 +731,7 @@ async def run_speed_probe(
     async with httpx.AsyncClient(
         base_url=OPENROUTER_BASE,
         headers=_headers(api_key),
-        timeout=60.0,
+        timeout=90.0,
     ) as client:
         for it in probe_items:
             body = build_request_body(model, it, use_model_id=model.id)
@@ -705,7 +745,7 @@ async def run_speed_probe(
                     ct = int(usage.get("completion_tokens") or 0)
                     cost += float(usage.get("cost") or 0.0)
                     latencies.append(ms)
-                    if ct > 0 and ms > 0:
+                    if ct >= 32 and ms > 0:
                         tps_list.append(ct / (ms / 1000.0))
             except Exception:
                 continue
@@ -719,6 +759,8 @@ async def run_speed_probe(
         "median_tokens_per_sec": round(tps_list[len(tps_list) // 2], 1) if tps_list else None,
         "probe_cost_usd": round(cost, 4),
     }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    # Never cache an all-failed (probe_n == 0) run
+    if latencies:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
