@@ -11,6 +11,7 @@ __pycache__/
 
 # Raw caches & large local downloads (keep curated datasets/ and results/ tracked!)
 cache/
+datasets/.cache/
 raw_runs/
 *.tmp
 
