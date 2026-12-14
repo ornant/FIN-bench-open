@@ -76,6 +76,7 @@ class ModelConfig(BaseModel):
     live_ref_price_in: float | None = None
     live_ref_price_out: float | None = None
     max_cost_usd: float | None = None  # None -> budget.default_per_model_limit_usd; 0.0 -> strict $0 cap
+    provider_preferences: dict[str, Any] | None = None  # Optional OpenRouter `provider` routing rules (e.g. quantizations/ignore)
     notes: str = ""
 
     @field_validator("reasoning_mode", "mc_reasoning", "hard_reasoning")
