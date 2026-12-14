@@ -1,4 +1,4 @@
-/* FIN-bench-open — Responsive Horizontal Bar Leaderboard + Reasoning-Adjusted Pareto Frontier (EN / FI) */
+/* FIN-bench-open: Responsive Horizontal Bar Leaderboard + Reasoning-Adjusted Pareto Frontier (EN / FI) */
 
 const state = {
   data: null,
@@ -413,7 +413,7 @@ function renderBars() {
         ].join("");
 
         const footParts = [`<code>${escHtml(m.model_id)}</code>`];
-        if (m.is_complete !== false) {
+        if (m.is_complete !== false && state.metric === "overall" && state.filter === "all") {
           const rb = m.rank_best ?? (Array.isArray(m.rank_spread) ? m.rank_spread[0] : m.rank_tier);
           const rw = m.rank_worst ?? (Array.isArray(m.rank_spread) ? m.rank_spread[1] : null);
           if (rb != null) {
@@ -425,7 +425,7 @@ function renderBars() {
           }
         }
         const reasShare =
-          m.reasoning_token_share != null && Number.isFinite(Number(m.reasoning_token_share)) && Number(m.reasoning_token_share) > 0
+          m.reasoning_token_share != null && Number.isFinite(Number(m.reasoning_token_share)) && Number(m.reasoning_token_share) >= 0.5
             ? ` (${fmt(m.reasoning_token_share, 0, "%")} ${T("drawer_thinking_unit")})`
             : "";
         footParts.push(`<span>${escHtml(T("drawer_reasoning"))}: ${escHtml(reasLbl)}${escHtml(reasShare)}</span>`);
@@ -443,7 +443,7 @@ function renderBars() {
         if (m.reasoning_finnish_pct != null) {
           footParts.push(`<span>${escHtml(T("drawer_cot_fi"))}: ${escHtml(fmt(m.reasoning_finnish_pct, 0, "%"))}</span>`);
         }
-        const pVs1Raw = m.paired_p_vs_rank1 ?? m.holm_p_vs_rank1;
+        const pVs1Raw = m.paired_p_vs_rank1;
         if (
           state.metric === "overall" &&
           state.filter === "all" &&
@@ -474,7 +474,7 @@ function renderBars() {
           <div class="bar-row ${isOpen ? "expanded" : ""}" data-mid="${escHtml(m.model_id)}" tabindex="0" role="button" aria-expanded="${isOpen ? "true" : "false"}">
             <span class="rank-num"><span class="chev">▸</span>${idx + 1}</span>
             <div class="model-info">
-              <span class="model-title"><span class="model-name">${escHtml(m.display_name || "")}</span>${reasTag}${star}</span>
+              <span class="model-title"><span class="model-name" title="${escHtml(m.display_name || "")}">${escHtml(m.display_name || "")}</span>${reasTag}${star}</span>
               <span class="model-meta-sub">
                 <span class="weight-badge ${weightCls}">${escHtml(weightText)}</span>
                 ${partialBadge}

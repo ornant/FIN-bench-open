@@ -1,4 +1,4 @@
-/* FIN-bench-open — Clean White Research Benchmark Styling (Desktop + Mobile + i18n) */
+/* FIN-bench-open: Clean White Research Benchmark Styling (Desktop + Mobile + i18n) */
 
 :root {
   --bg: #ffffff;
@@ -318,7 +318,7 @@ code {
 /* Horizontal Bar Leaderboard */
 .bar-list-header {
   display: grid;
-  grid-template-columns: 36px 224px 1fr 76px 74px 80px;
+  grid-template-columns: 36px 236px minmax(0, 1fr) 76px 74px 80px;
   gap: 10px;
   align-items: center;
   padding: 0 10px 8px;
@@ -330,6 +330,11 @@ code {
   color: var(--text-muted);
 }
 .bar-list-header span { white-space: nowrap; }
+.bar-list-header .col-bar {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .bar-list-header .col-score,
 .bar-list-header .col-meta { text-align: right; }
 
@@ -338,7 +343,7 @@ code {
 }
 .bar-row {
   display: grid;
-  grid-template-columns: 36px 224px 1fr 76px 74px 80px;
+  grid-template-columns: 36px 236px minmax(0, 1fr) 76px 74px 80px;
   gap: 10px;
   align-items: center;
   padding: 11px 10px;
@@ -518,9 +523,9 @@ code {
 }
 .mobile-submeta { display: none; }
 
-/* Inline Pillar Expansion — Clean Apple / Editorial Layout */
+/* Inline Pillar Expansion: Clean Editorial Layout */
 .pillar-drawer {
-  padding: 16px 18px 16px 50px;
+  padding: 16px 18px 16px 56px;
   background: var(--surface-subtle);
   border-top: 1px solid #f3f4f6;
   display: flex;
@@ -552,7 +557,7 @@ code {
 .drawer-fill.open { height: 100%; background: var(--open-gradient); border-radius: 3px; }
 .drawer-fill.closed { height: 100%; background: var(--closed-gradient); border-radius: 3px; }
 
-/* Structured KPI Strip (main Apple/Inter UI font, tabular numbers — no monospace log dump) */
+/* Structured KPI Strip (main Inter UI font, tabular numbers) */
 .drawer-kpis {
   padding-top: 14px;
   border-top: 1px solid var(--border);
@@ -892,9 +897,10 @@ code {
 /* Tablet breakpoint (<= 840px) */
 @media (max-width: 840px) {
   .bar-list-header, .bar-row {
-    grid-template-columns: 32px 204px 1fr 70px 78px;
+    grid-template-columns: 32px 216px minmax(0, 1fr) 70px 78px;
   }
   .bar-list-header .col-tok, .bar-row .col-tok { display: none; }
+  .pillar-drawer { padding-left: 52px; }
   .drawer-pillars-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

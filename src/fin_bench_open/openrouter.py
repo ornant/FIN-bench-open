@@ -811,7 +811,12 @@ def sync_judge_batches(
                 for ln in j_path.read_text(encoding="utf-8").splitlines():
                     if ln.strip():
                         try:
-                            seen.add(json.loads(ln)["item_id"])
+                            obj = json.loads(ln)
+                            iid = obj["item_id"]
+                            exp_sch = expected_schemas_by_item.get(iid) if expected_schemas_by_item else None
+                            if exp_sch and obj.get("schema") != exp_sch:
+                                continue
+                            seen.add(iid)
                         except Exception:
                             continue
             done_by_slug[slug] = seen
@@ -1135,7 +1140,7 @@ def get_pending_speed_probe_count(
         return len(probe_items)
     try:
         cached = json.loads(out_path.read_text(encoding="utf-8"))
-        if cached.get("protocol") != "sse_v3":
+        if cached.get("protocol") != "sse_v4":
             return len(probe_items)
         samples = cached.get("samples")
         if isinstance(samples, list) and samples:
@@ -1237,7 +1242,7 @@ async def run_speed_probe(
     if not force and out_path.exists():
         try:
             cached = json.loads(out_path.read_text(encoding="utf-8"))
-            if cached.get("protocol") == "sse_v3":
+            if cached.get("protocol") == "sse_v4":
                 raw_samples = cached.get("samples")
                 if isinstance(raw_samples, list) and raw_samples:
                     for s in raw_samples:
@@ -1378,14 +1383,30 @@ async def run_speed_probe(
                         sample_cost = (pt / 1e6) * lpin + (ct / 1e6) * lpout
                     new_cost += sample_cost
 
-                    # Guard against unstreamed, encrypted, or coarse/summarized buffered reasoning inflating decode tok/s
-                    saw_reasoning_stream = reasoning_chunks >= max(2, rt // 40) if rt > 0 else False
+                    # Guard against unstreamed, encrypted, or coarse/buffered reasoning bursts inflating decode tok/s
+                    think_end = t_first_visible if t_first_visible is not None else (t_last_tok or t_end)
+                    think_span_s = max(0.0, think_end - t_first) if t_first is not None else 0.0
+                    if rt > 0:
+                        enough_chunks = (reasoning_chunks >= max(2, rt // 40)) or (
+                            reasoning_chunks >= 10 and think_span_s >= 1.0
+                        )
+                        not_single_burst = (rt < 40) or (think_span_s >= 0.08)
+                        saw_reasoning_stream = enough_chunks and not_single_burst
+                    else:
+                        saw_reasoning_stream = False
                     buffered_reasoning = (not saw_reasoning_stream) and (rt > 0)
                     vis_toks = max(0, ct - rt)
                     vis_start = t_first_visible if t_first_visible is not None else t_first
                     vis_end = t_last_visible if t_last_visible is not None else (t_last_tok or t_end)
                     vis_decode_s = max(0.01, vis_end - vis_start)
-                    sample_vis_decode_tps = max(0.0, (vis_toks - 1) / vis_decode_s) if vis_toks >= 10 else None
+                    # Only compute visible-only decode speed when visible output actually streamed AND
+                    # reasoning tokens weren't silently folded into ct (reasoning_chunks > 0 with rt == 0)
+                    unreported_reasoning = reasoning_chunks > 0 and rt == 0
+                    sample_vis_decode_tps = (
+                        max(0.0, (vis_toks - 1) / vis_decode_s)
+                        if (t_first_visible is not None and not unreported_reasoning and vis_toks >= 10)
+                        else None
+                    )
                     if buffered_reasoning:
                         ttft_ms: float | None = None
                         decode_toks = vis_toks
@@ -1455,7 +1476,7 @@ async def run_speed_probe(
 
     primary_provider = max(providers_seen.items(), key=lambda kv: kv[1])[0] if providers_seen else None
     disk_summary = {
-        "protocol": "sse_v3",
+        "protocol": "sse_v4",
         "model_id": model.id,
         "probe_n": len(per_prompt_rows),
         "provider": primary_provider,
