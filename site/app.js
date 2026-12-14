@@ -148,6 +148,16 @@ async function init() {
   });
 }
 
+const METRIC_ICONS = {
+  overall: "🏆",
+  language_translation: "🌐",
+  native_finnish: "✍️",
+  academic_knowledge: "📚",
+  long_context: "📜",
+  instruction_extraction: "🎯",
+  math_science: "🔭",
+};
+
 function populatePillarSelect() {
   const sel = document.getElementById("pillar-select");
   if (!sel || !state.data) return;
@@ -155,13 +165,14 @@ function populatePillarSelect() {
   sel.innerHTML = "";
   const optAll = document.createElement("option");
   optAll.value = "overall";
-  optAll.textContent = T("metric_overall");
+  optAll.textContent = `${METRIC_ICONS.overall} ${T("metric_overall")}`;
   sel.appendChild(optAll);
 
   Object.entries(state.data.pillars || {}).forEach(([pid, pinfo]) => {
     const opt = document.createElement("option");
     opt.value = pid;
-    opt.textContent = pillarLabel(pinfo, pid);
+    const icon = METRIC_ICONS[pid] ? `${METRIC_ICONS[pid]} ` : "";
+    opt.textContent = `${icon}${pillarLabel(pinfo, pid)}`;
     sel.appendChild(opt);
   });
   sel.value = current;

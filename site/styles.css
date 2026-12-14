@@ -456,19 +456,13 @@ code {
   flex-shrink: 0;
 }
 
-/* Horizontal bar track + 25/50/75 gridlines + 95% CI whisker */
+/* Horizontal bar track + 95% CI whisker */
 .bar-track {
   position: relative;
   height: 22px;
   background: #f3f4f6;
   border-radius: 5px;
   overflow: visible;
-  background-image: linear-gradient(
-    to right,
-    transparent calc(25% - 1px), rgba(15,23,42,0.06) 25%, transparent calc(25% + 1px),
-    transparent calc(50% - 1px), rgba(15,23,42,0.06) 50%, transparent calc(50% + 1px),
-    transparent calc(75% - 1px), rgba(15,23,42,0.06) 75%, transparent calc(75% + 1px)
-  );
 }
 .bar-fill {
   height: 100%;
@@ -854,19 +848,20 @@ code {
   font-size: 0.82rem;
   color: var(--text-muted);
 }
-.footer-inner {
+.footer-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.footer-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 6px 16px;
 }
-.footer-left {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1 1 360px;
-  min-width: 0;
+.footer-row-sub {
+  font-size: 0.78rem;
 }
 .footer-brand {
   display: inline-flex;
@@ -874,6 +869,10 @@ code {
   gap: 8px;
   font-weight: 600;
   color: var(--text);
+}
+.footer-crafted {
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 .footer-links {
   display: flex;
