@@ -320,9 +320,10 @@ function renderBars() {
       const scoreTitle = ci
         ? ` title="${escHtml(`${ciLbl}: [${fmt(ci[0], 1)}–${fmt(ci[1], 1)}]`)}"`
         : "";
-      const star = subsetParetoIds.has(m.model_id)
-        ? `<span class="pareto-mark" title="${escHtml(T("legend_pareto"))}">★</span>`
-        : "";
+      const star =
+        state.metric === "overall" && subsetParetoIds.has(m.model_id)
+          ? `<span class="pareto-mark" title="${escHtml(T("legend_pareto"))}">★</span>`
+          : "";
       const weightText = m.weights === "open" ? T("badge_open") : T("badge_closed");
       const weightCls = m.weights === "open" ? "open" : "closed";
       const isOpen = state.expanded.has(m.model_id);
@@ -330,16 +331,13 @@ function renderBars() {
       const costStr = fmtUsd(benchCost);
       const tokStr = fmt(m.tokens_per_finnish_word, 2);
 
-      // Rank Tier badge (Holm-Bonferroni FWER tier) & clean reasoning mode label (no % clutter on main row)
-      let tierBadge = "";
-      if (m.is_complete === false) {
-        tierBadge = `<span class="partial-badge" title="${escHtml(T("badge_partial_title"))}">${escHtml(T("badge_partial"))}</span>`;
-      } else if (state.metric === "overall" && m.rank_tier != null) {
-        const tCls = Number(m.rank_tier) === 1 ? "tier-pill tier-1" : "tier-pill";
-        tierBadge = `<span class="${tCls}" title="${escHtml(T("tier_tooltip"))}">T${escHtml(m.rank_tier)}</span>`;
-      }
+      // Incomplete badge on main row (Rank Spread lives inside the expanded drawer to keep rows clean)
+      const partialBadge =
+        m.is_complete === false
+          ? `<span class="partial-badge" title="${escHtml(T("badge_partial_title"))}">${escHtml(T("badge_partial"))}</span>`
+          : "";
       const reasLbl = m.reasoning_label || "Default";
-      const reasTag = `<span class="reason-tag" title="${escHtml(T("reasoning_tooltip"))}">· ${escHtml(reasLbl)}</span>`;
+      const reasTag = `<span class="reason-tag" title="${escHtml(T("reasoning_tooltip"))}">(${escHtml(reasLbl)})</span>`;
 
       let drawerHtml = "";
       if (isOpen) {
@@ -415,7 +413,22 @@ function renderBars() {
         ].join("");
 
         const footParts = [`<code>${escHtml(m.model_id)}</code>`];
-        footParts.push(`<span>${escHtml(T("drawer_reasoning"))}: ${escHtml(reasLbl)}</span>`);
+        if (m.is_complete !== false) {
+          const rb = m.rank_best ?? (Array.isArray(m.rank_spread) ? m.rank_spread[0] : m.rank_tier);
+          const rw = m.rank_worst ?? (Array.isArray(m.rank_spread) ? m.rank_spread[1] : null);
+          if (rb != null) {
+            const spreadText = rw != null && Number(rw) !== Number(rb) ? `#${rb}–${rw}` : `#${rb}`;
+            const tCls = Number(rb) === 1 ? "tier-pill tier-1" : "tier-pill";
+            footParts.push(
+              `<span title="${escHtml(T("tier_tooltip"))}">${escHtml(T("drawer_rank_spread"))}: <span class="${tCls}">${escHtml(spreadText)}</span></span>`
+            );
+          }
+        }
+        const reasShare =
+          m.reasoning_token_share != null && Number.isFinite(Number(m.reasoning_token_share)) && Number(m.reasoning_token_share) > 0
+            ? ` (${fmt(m.reasoning_token_share, 0, "%")} ${T("drawer_thinking_unit")})`
+            : "";
+        footParts.push(`<span>${escHtml(T("drawer_reasoning"))}: ${escHtml(reasLbl)}${escHtml(reasShare)}</span>`);
         footParts.push(`<span>${escHtml(T("drawer_tok"))}: ${escHtml(tokStr)}</span>`);
         if (m.oneruler_8k_score != null && m.oneruler_16k_score != null) {
           footParts.push(
@@ -425,20 +438,27 @@ function renderBars() {
         if (m.ner_zero_hallucination_rate != null) {
           footParts.push(`<span>${escHtml(T("drawer_ner_zero"))}: ${escHtml(fmt(m.ner_zero_hallucination_rate, 0, "%"))}</span>`);
         }
+        if (m.wmt_mqm_score != null) footParts.push(`<span>WMT MQM: ${escHtml(fmt(m.wmt_mqm_score, 1))}</span>`);
         if (m.wmt_chrf_pp != null) footParts.push(`<span>WMT chrF++: ${escHtml(fmt(m.wmt_chrf_pp, 1))}</span>`);
         if (m.reasoning_finnish_pct != null) {
           footParts.push(`<span>${escHtml(T("drawer_cot_fi"))}: ${escHtml(fmt(m.reasoning_finnish_pct, 0, "%"))}</span>`);
         }
+        const pVs1Raw = m.paired_p_vs_rank1 ?? m.holm_p_vs_rank1;
         if (
           state.metric === "overall" &&
           state.filter === "all" &&
-          m.holm_p_vs_rank1 != null &&
-          Number.isFinite(Number(m.holm_p_vs_rank1)) &&
+          pVs1Raw != null &&
+          Number.isFinite(Number(pVs1Raw)) &&
           Number(m.rank) > 1
         ) {
-          const pNum = Number(m.holm_p_vs_rank1);
+          const pNum = Number(pVs1Raw);
           const pExpr = pNum < 0.001 ? `p < ${fmt(0.001, 3)}` : `p = ${fmt(pNum, 3)}`;
-          footParts.push(`<span>${escHtml(T("vs_rank1"))} ${escHtml(pExpr)}</span>`);
+          let fdrSuffix = "";
+          if (m.fdr_q_vs_rank1 != null && Number.isFinite(Number(m.fdr_q_vs_rank1))) {
+            const qNum = Number(m.fdr_q_vs_rank1);
+            fdrSuffix = qNum < 0.001 ? ` (q < ${fmt(0.001, 3)})` : ` (q = ${fmt(qNum, 3)})`;
+          }
+          footParts.push(`<span>${escHtml(T("vs_rank1"))} ${escHtml(pExpr)}${escHtml(fdrSuffix)}</span>`);
         }
 
         drawerHtml = `
@@ -454,12 +474,11 @@ function renderBars() {
           <div class="bar-row ${isOpen ? "expanded" : ""}" data-mid="${escHtml(m.model_id)}" tabindex="0" role="button" aria-expanded="${isOpen ? "true" : "false"}">
             <span class="rank-num"><span class="chev">▸</span>${idx + 1}</span>
             <div class="model-info">
-              <span class="model-title"><span class="model-name">${escHtml(m.display_name || "")}</span>${star}</span>
+              <span class="model-title"><span class="model-name">${escHtml(m.display_name || "")}</span>${reasTag}${star}</span>
               <span class="model-meta-sub">
                 <span class="weight-badge ${weightCls}">${escHtml(weightText)}</span>
-                ${tierBadge}
+                ${partialBadge}
                 <span>${escHtml(m.family)}</span>
-                ${reasTag}
               </span>
             </div>
             <div class="bar-track">

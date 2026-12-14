@@ -318,8 +318,8 @@ code {
 /* Horizontal Bar Leaderboard */
 .bar-list-header {
   display: grid;
-  grid-template-columns: 38px 256px 1fr 78px 76px 82px;
-  gap: 12px;
+  grid-template-columns: 36px 224px 1fr 76px 74px 80px;
+  gap: 10px;
   align-items: center;
   padding: 0 10px 8px;
   border-bottom: 1px solid var(--border-strong);
@@ -338,8 +338,8 @@ code {
 }
 .bar-row {
   display: grid;
-  grid-template-columns: 38px 256px 1fr 78px 76px 82px;
-  gap: 12px;
+  grid-template-columns: 36px 224px 1fr 76px 74px 80px;
+  gap: 10px;
   align-items: center;
   padding: 11px 10px;
   cursor: pointer;
@@ -430,9 +430,11 @@ code {
   border-color: #bfdbfe;
 }
 .reason-tag {
-  font-size: 0.72rem;
-  font-weight: 500;
+  font-size: 0.74rem;
+  font-weight: 400;
   color: var(--text-muted);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .partial-badge {
   font-size: 0.66rem;
@@ -890,7 +892,7 @@ code {
 /* Tablet breakpoint (<= 840px) */
 @media (max-width: 840px) {
   .bar-list-header, .bar-row {
-    grid-template-columns: 32px 210px 1fr 72px 82px;
+    grid-template-columns: 32px 204px 1fr 70px 78px;
   }
   .bar-list-header .col-tok, .bar-row .col-tok { display: none; }
   .drawer-pillars-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -42,7 +42,6 @@ from fin_bench_open.schemas import EvalItem, ModelConfig
 from fin_bench_open.scorers import (
     JUDGE_SYSTEM_PROMPT,
     TRANSLATION_JUDGE_SYSTEM_PROMPT,
-    TRANSLATION_MQM_CRITERIA,
     build_judge_user_prompt,
     build_translation_judge_prompt,
     parse_judge_json,
@@ -145,11 +144,15 @@ def _load_items(limit: int | None = None) -> list[EvalItem]:
     return items
 
 
-def _expected_checklist_ids(item: EvalItem) -> list[str]:
+def _expected_checklist_ids(item: EvalItem) -> list[str] | None:
     if item.task_id == "wmt24pp_en_fi":
-        return [c["id"] for c in TRANSLATION_MQM_CRITERIA]
+        return None
     cl = item.metadata.get("checklist") or []
     return [c["id"] for c in cl] if cl else ["c1", "c2", "c3"]
+
+
+def _expected_judge_schema(item: EvalItem) -> str:
+    return "mqm_spans" if item.task_id == "wmt24pp_en_fi" else "binary_checklist"
 
 
 @app.command("build-dataset")
@@ -578,7 +581,7 @@ def cmd_judge(
     max_cost_usd: Optional[float] = typer.Option(None, "--max-cost-usd", help="Hard cap on judge spend"),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt"),
 ) -> None:
-    """Run binary-checklist LLM-as-a-Judge grading on Native Finnish (60) + WMT24++ EN->FI MQM (80)."""
+    """Run LLM-as-a-Judge grading on Native Finnish checklists (60) + WMT24++ EN->FI Reference-Guided MQM error spans (80)."""
     api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if not api_key:
         console.print("[red]Missing OPENROUTER_API_KEY.[/red]")
@@ -587,6 +590,7 @@ def cmd_judge(
     all_items = _load_items()
     judged_items = [it for it in all_items if not it.is_probe and it.task_id in {"native_finnish_gen", "wmt24pp_en_fi"}]
     expected_ids_by_item = {it.item_id: _expected_checklist_ids(it) for it in judged_items}
+    expected_schemas_by_item = {it.item_id: _expected_judge_schema(it) for it in judged_items}
 
     run_dir = SMOKE_RUNS_DIR if smoke_test else RAW_RUNS_DIR
     judge_dir = (SMOKE_RUNS_DIR / "judge") if smoke_test else JUDGE_DIR
@@ -602,6 +606,7 @@ def cmd_judge(
             api_key,
             parse_judge_json,
             expected_ids_by_item=expected_ids_by_item,
+            expected_schemas_by_item=expected_schemas_by_item,
         )
         api_errs = sum(int(j.get("api_errors") or 0) for j in jobs)
         console.print(
@@ -807,7 +812,11 @@ def cmd_judge(
             choices = data.get("choices") or []
             first_ch = choices[0] if (choices and isinstance(choices[0], dict)) else {}
             content = extract_message_text(first_ch.get("message"))
-            parsed = parse_judge_json(content, expected_ids=_expected_checklist_ids(it))
+            parsed = parse_judge_json(
+                content,
+                expected_ids=_expected_checklist_ids(it),
+                expected_schema=_expected_judge_schema(it),
+            )
             if parsed:
                 parsed["item_id"] = it.item_id
                 parsed["judge_model"] = judge_pricing_id
@@ -828,7 +837,7 @@ def cmd_aggregate(
     allow_unjudged: bool = typer.Option(False, "--allow-unjudged", help="Allow exporting leaderboard even when judged items are pending"),
     offline: bool = typer.Option(False, "--offline", help="Skip fetching live OpenRouter catalog pricing"),
 ) -> None:
-    """Score cached runs, compute Holm-Bonferroni tiers & reasoning-adjusted Pareto frontier, and export leaderboard."""
+    """Score cached runs, compute Paired-Bootstrap Rank Spreads & reasoning-adjusted Pareto frontier, and export leaderboard."""
     _, models = _load_models_cfg(smoke_test=False)
     model_sources: list[tuple[ModelConfig, Path, Path, Path]] = [
         (m, RAW_RUNS_DIR, SPEED_DIR, JUDGE_DIR) for m in models
@@ -928,7 +937,7 @@ def cmd_aggregate(
 
     table = Table(title="FIN-bench-open Leaderboard")
     table.add_column("#", justify="right")
-    table.add_column("Tier", justify="center")
+    table.add_column("Spread", justify="center")
     table.add_column("Model", style="cyan")
     table.add_column("Weights")
     table.add_column("Reasoning")
@@ -939,7 +948,12 @@ def cmd_aggregate(
     table.add_column("Fleiss κ", justify="right")
     table.add_column("Pareto")
     for m in ranked:
-        tier_s = f"T{m['rank_tier']}" if m.get("rank_tier") else "partial"
+        rb = m.get("rank_best")
+        rw = m.get("rank_worst")
+        if rb is not None and rw is not None:
+            spread_s = f"#{rb}" if rb == rw else f"#{rb}–{rw}"
+        else:
+            spread_s = "partial"
         c_bench = f"${m['eval_cost_live_usd']:.2f}" if m.get("eval_cost_live_usd") is not None else "-"
         tpw = f"{m['tokens_per_finnish_word']:.2f}" if m.get("tokens_per_finnish_word") is not None else "-"
         ttft_s = f"{int(m['ttft_ms'])}ms" if m.get("ttft_ms") is not None else "—"
@@ -947,7 +961,7 @@ def cmd_aggregate(
         kap = f"{m['prompt_fleiss_kappa']:.2f}" if m.get("prompt_fleiss_kappa") is not None else "-"
         table.add_row(
             str(m["rank"]),
-            tier_s,
+            spread_s,
             m["display_name"],
             m["weights"],
             m.get("reasoning_label", "Default"),
@@ -1113,15 +1127,16 @@ def cmd_preview_site() -> None:
             "native_constraints_score": round(max(30.0, pillars["native_finnish"] - rng.uniform(6.0, 14.0)), 2),
             "native_judge_pass_rate": round(min(97.0, pillars["native_finnish"] + rng.uniform(-2.0, 3.0)), 2),
             "wmt_chrf_pp": round(rng.uniform(56.0, 68.5), 2),
-            "wmt_mqm_pass_rate": round(min(96.0, pillars["language_translation"] + rng.uniform(-3.0, 4.0)), 2),
+            "wmt_mqm_score": round(min(96.0, pillars["language_translation"] + rng.uniform(-3.0, 4.0)), 2),
             "oneruler_8k_score": or_8k,
             "oneruler_16k_score": or_16k,
             "oneruler_abstention_score": round(min(100.0, max(40.0, lc_base + rng.uniform(-6.0, 9.0))), 2),
             "ner_positive_f1": round(min(98.0, pillars["instruction_extraction"] + rng.uniform(-2.0, 3.0)), 2),
             "ner_zero_hallucination_rate": round(rng.uniform(77.8, 100.0), 2),
             "ner_ungrounded_rate": round(rng.uniform(0.5, 6.5), 2),
-            "ifeval_prompt_strict": round(max(30.0, pillars["instruction_extraction"] - rng.uniform(5.0, 12.0)), 2),
-            "ifeval_instruction_acc": round(min(98.0, pillars["instruction_extraction"] + rng.uniform(1.0, 6.0)), 2),
+            "ifeval_prompt_strict": tasks["ifeval_fi"]["norm_score"],
+            "ifeval_instruction_acc": round(min(98.0, tasks["ifeval_fi"]["norm_score"] + rng.uniform(10.0, 18.0)), 2),
+            "ifeval_nonlang_instruction_acc": round(min(96.0, tasks["ifeval_fi"]["norm_score"] + rng.uniform(5.0, 12.0)), 2),
             "prompt_fleiss_kappa": kappa,
             "prompt_robustness": round(100.0 - flip, 2),
             "prompt_std": prompt_std_val,
@@ -1161,11 +1176,15 @@ def cmd_preview_site() -> None:
             "speed_provider": primary_prov,
             "median_latency_ms": round(ttfat + rng.uniform(1400.0, 4200.0), 1),
             "decode_tokens_per_sec": decode_tps,
+            "visible_decode_tokens_per_sec": round(decode_tps * rng.uniform(0.85, 1.05), 1),
             "median_tokens_per_sec": decode_tps,
             "finnish_words_per_sec": vis_wps,
             "is_free_tier": (pin == 0.0 and pout == 0.0) or (":free" in m.id),
             "is_pareto_optimal": False,
             "tied_with_rank1": False,
+            "rank_best": None,
+            "rank_worst": None,
+            "rank_spread": None,
             "rank_tier": None,
         })
 
