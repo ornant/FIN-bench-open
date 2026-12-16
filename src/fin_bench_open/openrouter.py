@@ -145,7 +145,7 @@ def get_model_prices_per_m(
     use_live_id: bool = False,
 ) -> tuple[float, float, str]:
     """Return (price_in_per_M, price_out_per_M, price_source) for live or batch model ID."""
-    eff_id = model.id if use_live_id else model.effective_model_id
+    eff_id = (model.live_pricing_id or model.id) if use_live_id else model.effective_model_id
     if catalog and eff_id in catalog:
         p = catalog[eff_id].get("pricing") or {}
         pin = _safe_price_per_m(p.get("prompt"))

@@ -2597,6 +2597,30 @@ def test_wave1_audit_regression_fixes(tmp_path: Path, monkeypatch: pytest.Monkey
     assert wf_sum["visible_decode_tokens_per_sec"] is None
     assert wf_sum["finnish_words_per_sec"] == 2.6
 
+    # 7c) live_pricing_id maps a :free evaluated route onto its official paid OpenRouter pricing for Pareto
+    m_free_mapped = ModelConfig(
+        id="meta/muse-ember-1.1:free", display_name="Muse Ember 1.1", family="Meta", weights="closed",
+        ref_price_in=0.0, ref_price_out=0.0, live_pricing_id="meta/muse-ember-1.1",
+        live_ref_price_in=0.07, live_ref_price_out=0.35, max_cost_usd=0.0,
+    )
+    fm_recs = {
+        "nat_1__p0": RunRecord(
+            model_id="meta/muse-ember-1.1:free", effective_model_id="meta/muse-ember-1.1:free",
+            item_id="nat_1__p0", base_item_id="nat_1", task_id="native_finnish_gen", pillar="native_finnish",
+            prompt_variant=0, is_probe=False, mode="live",
+            response_text="Suomalainen teksti " * 20, prompt_tokens=5000, completion_tokens=10000, latency_ms=1000.0,
+        ),
+    }
+    fm_sum, _ = compute_model_metrics(
+        m_free_mapped, [cjk_items[0]], fm_recs, {}, {"native_finnish": {"weight": 1.0}},
+        catalog={"meta/muse-ember-1.1": {"pricing": {"prompt": "0.00000007", "completion": "0.00000035"}}},
+        bootstrap_n=20,
+    )
+    assert fm_sum["is_free_tier"] is False
+    assert fm_sum["live_price_in_per_m"] == 0.07
+    assert fm_sum["live_price_out_per_m"] == 0.35
+    assert fm_sum["eval_cost_live_usd"] == pytest.approx(0.0039, abs=1e-4)
+
     # 8) Fast genuine streaming model with 6s queue TTFT (600 thinking tokens in 1.43s -> 420 tok/s) must NOT trigger delayed_summary_burst (M4)
     fast_chunks: list[bytes] = []
     for _ in range(30):

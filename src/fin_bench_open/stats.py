@@ -507,7 +507,7 @@ def compute_model_metrics(
     tokens_per_fi_word, chat_overhead_tokens, fertility_r2 = compute_ols_fertility(recs, items_by_id)
 
     live_pin, live_pout, _ = get_model_prices_per_m(model, catalog, use_live_id=True)
-    is_free_tier = ((live_pin == 0.0 and live_pout == 0.0) or (":free" in model.id))
+    is_free_tier = (live_pin == 0.0 and live_pout == 0.0) or ((":free" in model.id) and not model.live_pricing_id)
 
     # Primary Pareto X-Axis (Artificial Analysis / Epoch AI standard):
     # Exact reasoning-adjusted total USD spend of running the canonical main benchmark at standard LIVE API rates

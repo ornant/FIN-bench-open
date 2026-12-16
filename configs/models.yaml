@@ -341,5 +341,8 @@ models:
     use_default_temperature: true
     ref_price_in: 0.000
     ref_price_out: 0.000
+    live_pricing_id: meta/muse-ember-1.1
+    live_ref_price_in: 0.070
+    live_ref_price_out: 0.350
     max_cost_usd: 0.00
-    notes: "Meta lightweight execution model ($0 free reference tier; reasoning: medium)"
+    notes: "Meta lightweight execution model (evaluated on :free launch tier, priced at live meta/muse-ember-1.1 rates for Pareto, reasoning: medium)"

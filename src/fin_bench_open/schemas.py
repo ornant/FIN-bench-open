@@ -73,6 +73,7 @@ class ModelConfig(BaseModel):
     hard_reasoning: str | None = None
     ref_price_in: float = 0.0
     ref_price_out: float = 0.0
+    live_pricing_id: str | None = None  # Optional paid OpenRouter ID for live Pareto pricing (e.g. :free launch tier -> paid endpoint)
     live_ref_price_in: float | None = None
     live_ref_price_out: float | None = None
     max_cost_usd: float | None = None  # None -> budget.default_per_model_limit_usd; 0.0 -> strict $0 cap
