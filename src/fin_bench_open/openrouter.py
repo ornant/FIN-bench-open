@@ -2069,6 +2069,8 @@ async def run_speed_probe(
                     vis_end = t_last_visible if t_last_visible is not None else (t_last_tok or t_end)
                     vis_span_raw = max(0.0, vis_end - vis_start)
                     vis_decode_s = max(0.01, vis_span_raw)
+                    visible_text = "".join(visible_parts)
+                    vis_fi_words = len(_FI_WORD_RE.findall(visible_text))
                     # Only compute visible-only decode speed when visible output genuinely streamed
                     # across >=2 chunks and >=250ms (blocks end-of-stream flush spikes while keeping coarse-chunk providers like Relace)
                     unreported_reasoning = reasoning_chunks > 0 and rt == 0
@@ -2096,8 +2098,22 @@ async def run_speed_probe(
 
                     ttfat_ms = (t_first_visible - t0) * 1000.0 if t_first_visible is not None else None
                     sample_decode_tps = max(0.0, (decode_toks - 1) / decode_s) if decode_span_valid else None
-                    visible_text = "".join(visible_parts)
-                    vis_fi_words = len(_FI_WORD_RE.findall(visible_text))
+                    underreported_reasoning = (
+                        not buffered_reasoning
+                        and reasoning_chunks > 0
+                        and rt > 0
+                        and vis_fi_words >= 15
+                        and (vis_toks / vis_fi_words) > 10.0
+                    )
+                    if sample_vis_decode_tps is not None and (
+                        underreported_reasoning
+                        or (
+                            sample_decode_tps is not None
+                            and sample_decode_tps > 0
+                            and sample_vis_decode_tps > 3.0 * sample_decode_tps
+                        )
+                    ):
+                        sample_vis_decode_tps = None
                     # Record 0.0 (not None) on 0-visible-word truncated prompts to eliminate survivorship bias
                     sample_vis_wps = (vis_fi_words / wall_s) if vis_fi_words >= 5 else 0.0
 
