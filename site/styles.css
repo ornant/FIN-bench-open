@@ -826,6 +826,36 @@ code {
 .paper-body .katex { font-size: 1.01em; }
 .paper-body .katex-display { overflow-x: auto; max-width: 100%; padding-bottom: 2px; }
 
+/* Real Output Example Cards (methodology.html Section 9) */
+.example-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 18px 0 24px;
+}
+.example-card {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--blue);
+  border-radius: 6px;
+  padding: 14px 18px;
+}
+.example-card h4 {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.example-card p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.56;
+  color: #1f2937;
+}
+.example-card code {
+  font-size: 0.83rem;
+}
+
 /* Tooltip */
 .tooltip {
   position: fixed;
