@@ -1,14 +1,12 @@
-/* FIN-bench-open: Responsive Horizontal Bar Leaderboard + Reasoning-Adjusted Pareto Frontier (EN / FI) */
+/* FIN-bench-open: Responsive Horizontal Bar Leaderboard + Reasoning-Adjusted Pareto Frontier */
 
 const state = {
   data: null,
   filter: "all",
   metric: "overall",
   expanded: new Set(),
+  overallCaption: "",
 };
-
-const T = (k) => (window.I18N ? window.I18N.t(k) : k);
-const LANG = () => (window.I18N ? window.I18N.getLang() : "en");
 
 function escHtml(str) {
   return String(str ?? "")
@@ -25,21 +23,16 @@ const fmt = (v, dec = 1, suffix = "") => {
   if (!Number.isFinite(raw)) return "—";
   const n = Math.abs(raw) < 0.5 * Math.pow(10, -dec) ? 0 : raw;
   const s = n.toFixed(dec).replace(/^-0(\.0+)?$/, (m) => m.slice(1));
-  const isFi = LANG() === "fi";
-  const localized = isFi ? s.replace(".", ",") : s;
-  const effectiveSuffix = isFi && suffix === "%" ? "\u00A0%" : suffix;
-  return `${localized}${effectiveSuffix}`;
+  return `${s}${suffix}`;
 };
 
 const fmtUsd = (v) => {
   if (v === null || v === undefined || v === "") return "—";
   const n = Number(v);
   if (!Number.isFinite(n)) return "—";
-  const isFi = LANG() === "fi";
-  if (n === 0) return isFi ? "0\u00A0$" : "$0";
+  if (n === 0) return "$0";
   const dec = Math.abs(n) < 0.001 ? 4 : Math.abs(n) < 0.1 ? 3 : 2;
-  const numStr = fmt(n, dec);
-  return isFi ? `${numStr}\u00A0$` : `$${numStr}`;
+  return `$${fmt(n, dec)}`;
 };
 
 const fmtLatency = (ms) => {
@@ -55,45 +48,25 @@ const getBenchCost = (m) => {
     const live = Number(m.eval_cost_live_usd);
     return Number.isFinite(live) ? live : null;
   }
-  if (m.cost_per_1m_finnish_words_usd != null) {
-    const fallback = Number(m.cost_per_1m_finnish_words_usd);
-    return Number.isFinite(fallback) ? fallback : null;
-  }
   return null;
 };
 
-const pillarLabel = (pinfo, fallback) => {
-  if (!pinfo) return fallback;
-  return LANG() === "fi" ? pinfo.label_fi || pinfo.label : pinfo.label;
-};
+const pillarLabel = (pinfo, fallback) => (pinfo && pinfo.label ? pinfo.label : fallback);
 
 function renderNoDataError() {
   const el = document.getElementById("bar-leaderboard");
   if (el) {
-    el.innerHTML = `<p style="padding:24px 10px;color:#6b7280;font-size:0.9rem;">${T("no_data_error")}</p>`;
+    el.innerHTML =
+      '<p style="padding:24px 10px;color:#6b7280;font-size:0.9rem;">No data found at <code>site/data/leaderboard.json</code>. Run <code>uv run finbench eval &amp;&amp; uv run finbench judge &amp;&amp; uv run finbench aggregate</code>.</p>';
   }
 }
 
 async function init() {
-  let loadFailed = false;
-
-  window.addEventListener("finbench:langchange", () => {
-    if (loadFailed) {
-      renderNoDataError();
-      return;
-    }
-    if (!state.data) return;
-    populatePillarSelect();
-    updateChartTitle();
-    renderAll();
-  });
-
   try {
     const res = await fetch("data/leaderboard.json");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     state.data = await res.json();
   } catch {
-    loadFailed = true;
     renderNoDataError();
     return;
   }
@@ -108,6 +81,11 @@ async function init() {
     const dateStr = dt && !Number.isNaN(dt.getTime()) ? dt.toISOString().slice(0, 10) : "—";
     const shaStr = String(d.dataset_sha256 || "").slice(0, 8) || "—";
     stampEl.textContent = `${dateStr} · SHA ${shaStr}`;
+  }
+
+  const captionEl = document.getElementById("chart-caption");
+  if (captionEl) {
+    state.overallCaption = captionEl.textContent.trim();
   }
 
   populatePillarSelect();
@@ -165,7 +143,7 @@ function populatePillarSelect() {
   sel.innerHTML = "";
   const optAll = document.createElement("option");
   optAll.value = "overall";
-  optAll.textContent = `${METRIC_ICONS.overall} ${T("metric_overall")}`;
+  optAll.textContent = `${METRIC_ICONS.overall} Overall Score`;
   sel.appendChild(optAll);
 
   Object.entries(state.data.pillars || {}).forEach(([pid, pinfo]) => {
@@ -182,15 +160,19 @@ function updateChartTitle() {
   const titleEl = document.getElementById("chart-title");
   if (titleEl) {
     if (state.metric === "overall") {
-      titleEl.textContent = T("lb_title");
+      titleEl.textContent = "Leaderboard";
     } else {
       const pinfo = state.data?.pillars?.[state.metric];
-      titleEl.textContent = `${T("lb_title_pillar_prefix")}${pillarLabel(pinfo, state.metric)}`;
+      titleEl.textContent = `Leaderboard: ${pillarLabel(pinfo, state.metric)}`;
     }
   }
   const captionEl = document.getElementById("chart-caption");
   if (captionEl) {
-    captionEl.textContent = state.metric === "overall" ? T("lb_caption") : T("lb_caption_pillar");
+    captionEl.textContent =
+      state.metric === "overall"
+        ? state.overallCaption ||
+          "Equal weight chance normalized score (0-100) across 6 Finnish categories with 95% sub-stratified paired bootstrap confidence intervals. Click any model row to inspect category scores, rank spreads, streaming speed, and other results."
+        : "Chance-normalized category score (0-100) with 95% sub-stratified paired bootstrap confidence intervals. Click any model row to inspect all categories, streaming speed, and other results.";
   }
 }
 
@@ -293,6 +275,28 @@ function toggleRow(mid, restoreFocus = false) {
   }
 }
 
+function formatReasoningDistTooltip(m) {
+  const isSummary = m.reasoning_trace_type === "summary" || m.weights === "closed";
+  const prefix = isSummary
+    ? "Provider post-hoc reasoning summaries (not raw internal CoT)"
+    : "Raw model chain-of-thought traces";
+  const n = Number(m.reasoning_traces_n || 0);
+  const denom = Number(m.valid_main_items || m.canonical_main_items || 880);
+  const cov =
+    m.reasoning_trace_coverage_pct != null && Number.isFinite(Number(m.reasoning_trace_coverage_pct))
+      ? `${fmt(m.reasoning_trace_coverage_pct, 1, "%")}`
+      : denom > 0
+        ? `${fmt((n / denom) * 100, 1, "%")}`
+        : "";
+  const distParts = Object.entries(m.reasoning_language_dist || {})
+    .slice(0, 4)
+    .map(([lang, pct]) => `${lang.toUpperCase()} ${fmt(pct, 1, "%")}`);
+  const parts = [prefix];
+  if (n > 0) parts.push(`${n}/${denom} items${cov ? ` (${cov})` : ""}`);
+  if (distParts.length) parts.push(distParts.join(", "));
+  return parts.join(" · ");
+}
+
 function renderBars() {
   const container = document.getElementById("bar-leaderboard");
   if (!container) return;
@@ -313,11 +317,9 @@ function renderBars() {
   });
 
   if (!rows.length) {
-    container.innerHTML = `<p style="padding:24px 10px;color:#6b7280;font-size:0.9rem;">${escHtml(T("no_models_filter"))}</p>`;
+    container.innerHTML = '<p style="padding:24px 10px;color:#6b7280;font-size:0.9rem;">No models match this filter.</p>';
     return;
   }
-
-  const ciLbl = LANG() === "fi" ? "95\u00A0%:n CI" : "95% CI";
 
   container.innerHTML = rows
     .map((m, idx) => {
@@ -328,14 +330,12 @@ function renderBars() {
       const ciHtml = ci
         ? `<div class="ci-whisker" style="left:${Math.max(0, ci[0])}%;width:${Math.max(0.4, Math.min(100, ci[1]) - Math.max(0, ci[0]))}%"></div>`
         : "";
-      const scoreTitle = ci
-        ? ` title="${escHtml(`${ciLbl}: [${fmt(ci[0], 1)}–${fmt(ci[1], 1)}]`)}"`
-        : "";
+      const scoreTitle = ci ? ` title="${escHtml(`95% CI: [${fmt(ci[0], 1)}–${fmt(ci[1], 1)}]`)}"` : "";
       const star =
         state.metric === "overall" && subsetParetoIds.has(m.model_id)
-          ? `<span class="pareto-mark" title="${escHtml(T("legend_pareto"))}">★</span>`
+          ? '<span class="pareto-mark" title="Pareto-optimal">★</span>'
           : "";
-      const weightText = m.weights === "open" ? T("badge_open") : T("badge_closed");
+      const weightText = m.weights === "open" ? "Open" : "Closed";
       const weightCls = m.weights === "open" ? "open" : "closed";
       const isOpen = state.expanded.has(m.model_id);
       const benchCost = getBenchCost(m);
@@ -345,10 +345,18 @@ function renderBars() {
       // Incomplete badge on main row (Rank Spread lives inside the expanded drawer to keep rows clean)
       const partialBadge =
         m.is_complete === false
-          ? `<span class="partial-badge" title="${escHtml(T("badge_partial_title"))}">${escHtml(T("badge_partial"))}</span>`
+          ? '<span class="partial-badge" title="Incomplete or unjudged run (ranked below complete models and excluded from the Pareto frontier)">Partial</span>'
           : "";
       const reasLbl = m.reasoning_label || "Default";
-      const reasTag = `<span class="reason-tag" title="${escHtml(T("reasoning_tooltip"))}">(${escHtml(reasLbl)})</span>`;
+      const reasTag = `<span class="reason-tag" title="Reasoning effort tier configured for this model">(${escHtml(reasLbl)})</span>`;
+      const tokTipParts = [];
+      if (m.fertility_r2 != null && Number.isFinite(Number(m.fertility_r2))) {
+        tokTipParts.push(`within-task R² = ${fmt(m.fertility_r2, 2)}`);
+      }
+      if (m.chat_overhead_tokens != null && Number.isFinite(Number(m.chat_overhead_tokens))) {
+        tokTipParts.push(`chat overhead ≈ ${fmt(m.chat_overhead_tokens, 0)} tok`);
+      }
+      const tokTitleAttr = tokTipParts.length ? ` title="${escHtml(tokTipParts.join(" · "))}"` : "";
 
       let drawerHtml = "";
       if (isOpen) {
@@ -367,7 +375,7 @@ function renderBars() {
             const lbl = pillarLabel(pinfo, pid);
             const tip =
               pv !== null && validPci
-                ? `${lbl}: ${fmt(pv, 1)} ± ${fmt((Number(pci[1]) - Number(pci[0])) / 2, 1)} (${ciLbl}: ${fmt(pci[0], 1)}–${fmt(pci[1], 1)})`
+                ? `${lbl}: ${fmt(pv, 1)} ± ${fmt((Number(pci[1]) - Number(pci[0])) / 2, 1)} (95% CI: ${fmt(pci[0], 1)}–${fmt(pci[1], 1)})`
                 : `${lbl}: ${fmt(pv, 1)}`;
             const pvWidth = pv === null ? 0 : Math.min(100, Math.max(0, pv));
             return `
@@ -381,8 +389,8 @@ function renderBars() {
           })
           .join("");
 
-        const kpiCell = (label, value, sub = "") => `
-          <div class="kpi-cell">
+        const kpiCell = (label, value, sub = "", title = "") => `
+          <div class="kpi-cell"${title ? ` title="${escHtml(title)}"` : ""}>
             <span class="kpi-label">${escHtml(label)}</span>
             <span class="kpi-val">${escHtml(value)}${sub ? ` <span class="kpi-sub">${escHtml(sub)}</span>` : ""}</span>
           </div>`;
@@ -394,13 +402,17 @@ function renderBars() {
           m.ttfat_ms != null &&
           Number.isFinite(ttfatNum) &&
           (m.ttft_ms == null || !Number.isFinite(ttftNum) || ttfatNum >= ttftNum + 150)
-            ? `(${T("drawer_ans_prefix")} ${fmtLatency(ttfatNum)})`
+            ? `(answer ${fmtLatency(ttfatNum)})`
+            : "";
+        const ttftTitle =
+          m.ttft_ms == null && m.ttfat_ms != null
+            ? "Endpoint withholds live reasoning token streaming; only time to first visible answer (TTFAT) is observable"
             : "";
         const decodeNum = m.decode_tokens_per_sec ?? m.median_tokens_per_sec;
         const decodeVal = decodeNum != null && Number.isFinite(Number(decodeNum)) ? `${fmt(decodeNum, 0)} tok/s` : "—";
         const visVal =
           m.finnish_words_per_sec != null && Number.isFinite(Number(m.finnish_words_per_sec))
-            ? `${fmt(m.finnish_words_per_sec, 1)} ${T("drawer_speed_unit")}`
+            ? `${fmt(m.finnish_words_per_sec, 1)} words/s`
             : "—";
         const consVal =
           m.prompt_fleiss_kappa != null && Number.isFinite(Number(m.prompt_fleiss_kappa))
@@ -414,13 +426,30 @@ function renderBars() {
             ? `(${fmt(m.prompt_robustness, 1, "%")})`
             : "";
 
+        const reasShareSub =
+          m.reasoning_token_share != null &&
+          Number.isFinite(Number(m.reasoning_token_share)) &&
+          Number(m.reasoning_token_share) >= 0.5
+            ? `(${fmt(m.reasoning_token_share, 0, "%")} thinking)`
+            : "";
+
+        const isSummaryCot = m.reasoning_trace_type === "summary" || m.weights === "closed";
+        const cotKpiLabel = isSummaryCot ? "CoT summary in FI" : "Reasoning in FI";
+        const cotKpiVal = m.reasoning_finnish_pct != null ? fmt(m.reasoning_finnish_pct, 0, "%") : "—";
+        const cotKpiSub = m.reasoning_traces_n != null && Number(m.reasoning_traces_n) > 0 ? `(n=${m.reasoning_traces_n})` : "";
+        const cotKpiTitle =
+          m.reasoning_finnish_pct != null
+            ? formatReasoningDistTooltip(m)
+            : Number(m.reasoning_traces_n || 0) > 0
+              ? `Insufficient ${isSummaryCot ? "reasoning summaries" : "reasoning traces"} (${m.reasoning_traces_n}/${m.valid_main_items || 880}, ${fmt(m.reasoning_trace_coverage_pct, 1, "%")} coverage; requires ≥20%)`
+              : "No reasoning traces returned by provider";
+
         const kpisHtml = [
-          kpiCell(T("drawer_ttft"), ttftVal, ttfatSub),
-          kpiCell(T("drawer_decode"), decodeVal),
-          kpiCell(T("drawer_speed"), visVal),
-          kpiCell(T("drawer_robustness"), consVal, consSub),
-          kpiCell(T("drawer_purity"), fmt(m.language_purity, 1, "%")),
-          kpiCell(T("drawer_compliance"), fmt(m.format_compliance, 1, "%")),
+          kpiCell("Visible Finnish", visVal),
+          kpiCell("Time to First Token", ttftVal, ttfatSub, ttftTitle),
+          kpiCell("Reasoning", reasLbl, reasShareSub),
+          kpiCell("Decode Speed", decodeVal),
+          kpiCell(cotKpiLabel, cotKpiVal, cotKpiSub, cotKpiTitle),
         ].join("");
 
         const footParts = [`<code>${escHtml(m.model_id)}</code>`];
@@ -431,48 +460,22 @@ function renderBars() {
             const spreadText = rw != null && Number(rw) !== Number(rb) ? `#${rb}–${rw}` : `#${rb}`;
             const tCls = Number(rb) === 1 ? "tier-pill tier-1" : "tier-pill";
             footParts.push(
-              `<span title="${escHtml(T("tier_tooltip"))}">${escHtml(T("drawer_rank_spread"))}: <span class="${tCls}">${escHtml(spreadText)}</span></span>`
+              `<span title="LMArena-style Paired-Bootstrap Rank Spread [#Best–Worst] across all complete models on Overall Score at per-pair α = 0.05 (95% paired difference CI excluding zero, symmetric and invariant to weaker bottom models)">Rank Spread: <span class="${tCls}">${escHtml(spreadText)}</span></span>`
             );
           }
         }
-        const reasShare =
-          m.reasoning_token_share != null && Number.isFinite(Number(m.reasoning_token_share)) && Number(m.reasoning_token_share) >= 0.5
-            ? ` (${fmt(m.reasoning_token_share, 0, "%")} ${T("drawer_thinking_unit")})`
-            : "";
-        footParts.push(`<span>${escHtml(T("drawer_reasoning"))}: ${escHtml(reasLbl)}${escHtml(reasShare)}</span>`);
-        footParts.push(`<span>${escHtml(T("drawer_tok"))}: ${escHtml(tokStr)}</span>`);
-        if (m.oneruler_8k_score != null && m.oneruler_16k_score != null) {
-          footParts.push(
-            `<span>${escHtml(T("drawer_longctx"))}: ${escHtml(fmt(m.oneruler_8k_score, 1))} → ${escHtml(fmt(m.oneruler_16k_score, 1))}</span>`
-          );
+        if (m.format_compliance != null && Number.isFinite(Number(m.format_compliance))) {
+          footParts.push(`<span>Format Compliance: ${escHtml(fmt(m.format_compliance, 1, "%"))}</span>`);
         }
-        if (m.ner_zero_hallucination_rate != null) {
-          footParts.push(`<span>${escHtml(T("drawer_ner_zero"))}: ${escHtml(fmt(m.ner_zero_hallucination_rate, 0, "%"))}</span>`);
+        if (consVal !== "—") {
+          footParts.push(`<span>Prompt Consistency: ${escHtml(consVal)}${consSub ? ` ${escHtml(consSub)}` : ""}</span>`);
         }
-        if (m.wmt_mqm_score != null) footParts.push(`<span>WMT MQM: ${escHtml(fmt(m.wmt_mqm_score, 1))}</span>`);
-        if (m.wmt_chrf_pp != null) footParts.push(`<span>WMT chrF++: ${escHtml(fmt(m.wmt_chrf_pp, 1))}</span>`);
-        if (m.reasoning_finnish_pct != null) {
-          footParts.push(`<span>${escHtml(T("drawer_cot_fi"))}: ${escHtml(fmt(m.reasoning_finnish_pct, 0, "%"))}</span>`);
+        if (m.language_purity != null && Number.isFinite(Number(m.language_purity))) {
+          footParts.push(`<span>Language Adherence: ${escHtml(fmt(m.language_purity, 1, "%"))}</span>`);
         }
         if (m.cjk_leak_rate != null && Number.isFinite(Number(m.cjk_leak_rate)) && Number(m.cjk_leak_rate) > 0) {
-          footParts.push(`<span>${escHtml(T("drawer_cjk_leak"))}: ${escHtml(fmt(m.cjk_leak_rate, 1, "%"))}</span>`);
-        }
-        const pVs1Raw = m.paired_p_vs_rank1;
-        if (
-          state.metric === "overall" &&
-          state.filter === "all" &&
-          pVs1Raw != null &&
-          Number.isFinite(Number(pVs1Raw)) &&
-          Number(m.rank) > 1
-        ) {
-          const pNum = Number(pVs1Raw);
-          const pExpr = pNum < 0.001 ? `p < ${fmt(0.001, 3)}` : `p = ${fmt(pNum, 3)}`;
-          let fdrSuffix = "";
-          if (m.fdr_q_vs_rank1 != null && Number.isFinite(Number(m.fdr_q_vs_rank1))) {
-            const qNum = Number(m.fdr_q_vs_rank1);
-            fdrSuffix = qNum < 0.001 ? ` (q < ${fmt(0.001, 3)})` : ` (q = ${fmt(qNum, 3)})`;
-          }
-          footParts.push(`<span>${escHtml(T("vs_rank1"))} ${escHtml(pExpr)}${escHtml(fdrSuffix)}</span>`);
+          const cjkDec = Number(m.cjk_leak_rate) < 0.1 ? 2 : 1;
+          footParts.push(`<span>CJK leak: ${escHtml(fmt(m.cjk_leak_rate, cjkDec, "%"))}</span>`);
         }
 
         drawerHtml = `
@@ -504,11 +507,11 @@ function renderBars() {
               ${halfCi !== null ? `<span class="score-ci">±${escHtml(fmt(halfCi, 1))}</span>` : ""}
             </div>
             <span class="meta-cell">${escHtml(costStr)}</span>
-            <span class="meta-cell col-tok">${escHtml(tokStr)}</span>
+            <span class="meta-cell col-tok"${tokTitleAttr}>${escHtml(tokStr)}</span>
             <div class="mobile-submeta">
-              <span>${escHtml(costStr)} ${escHtml(T("mobile_cost_unit"))}</span>
+              <span>${escHtml(costStr)} cost</span>
               <span>·</span>
-              <span>${escHtml(tokStr)} ${escHtml(T("mobile_tok_unit"))}</span>
+              <span>${escHtml(tokStr)} tok/word</span>
             </div>
           </div>
           ${drawerHtml}
@@ -574,14 +577,11 @@ function generateLogTicks(minLogX, maxLogX, isCompact) {
 }
 
 function fmtLogTick(x) {
-  let s;
   if (x >= 1) {
-    s = Number.isInteger(x) ? String(x) : Number(x).toFixed(2).replace(/\.?0+$/, "");
-  } else {
-    const dec = Math.min(6, Math.max(1, Math.ceil(-Math.log10(x)) + 1));
-    s = Number(x).toFixed(dec).replace(/\.?0+$/, "");
+    return Number.isInteger(x) ? String(x) : Number(x).toFixed(2).replace(/\.?0+$/, "");
   }
-  return LANG() === "fi" ? s.replace(".", ",") : s;
+  const dec = Math.min(6, Math.max(1, Math.ceil(-Math.log10(x)) + 1));
+  return Number(x).toFixed(dec).replace(/\.?0+$/, "");
 }
 
 function renderPareto() {
@@ -598,7 +598,7 @@ function renderPareto() {
   );
   const freeModels = filtered.filter((m) => m.is_free_tier || getBenchCost(m) === 0);
   if (!models.length) {
-    el.innerHTML = `<p class="caption">${escHtml(T("pareto_empty"))}</p>`;
+    el.innerHTML = '<p class="caption">No paid evaluation cost data available for current filter.</p>';
     return;
   }
 
@@ -645,7 +645,7 @@ function renderPareto() {
   const axisSize = isCompact ? 10.5 : 12;
   const labelSize = isCompact ? 9.5 : 11;
 
-  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escHtml(T("aria_pareto_chart"))}">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Scatter plot of Overall Score versus total live benchmark cost in USD on a logarithmic scale">`;
 
   yTicks.forEach((y) => {
     const yy = sy(y);
@@ -654,8 +654,7 @@ function renderPareto() {
   });
   xTicks.forEach((x) => {
     const xx = sx(x);
-    const xLabel = fmtLogTick(x);
-    const tickText = LANG() === "fi" ? `${xLabel}\u00A0$` : `$${xLabel}`;
+    const tickText = `$${fmtLogTick(x)}`;
     svg += `<line x1="${xx.toFixed(1)}" y1="${pad.t}" x2="${xx.toFixed(1)}" y2="${H - pad.b}" stroke="#f3f4f6" />`;
     svg += `<text x="${xx.toFixed(1)}" y="${H - pad.b + 17}" text-anchor="middle" font-size="${tickSize}" fill="#6b7280">${escHtml(tickText)}</text>`;
   });
@@ -663,8 +662,8 @@ function renderPareto() {
   svg += `<line x1="${pad.l}" y1="${H - pad.b}" x2="${W - pad.r}" y2="${H - pad.b}" stroke="#d1d5db" />`;
   svg += `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${H - pad.b}" stroke="#d1d5db" />`;
 
-  svg += `<text x="${(W + pad.l - pad.r) / 2}" y="${H - 8}" text-anchor="middle" font-size="${axisSize}" font-weight="500" fill="#4b5563">${escHtml(isCompact ? T("pareto_xaxis_short") : T("pareto_xaxis"))}</text>`;
-  svg += `<text transform="rotate(-90)" x="${-(H - pad.b + pad.t) / 2}" y="${isCompact ? 13 : 18}" text-anchor="middle" font-size="${axisSize}" font-weight="500" fill="#4b5563">${escHtml(T("pareto_yaxis"))}</text>`;
+  svg += `<text x="${(W + pad.l - pad.r) / 2}" y="${H - 8}" text-anchor="middle" font-size="${axisSize}" font-weight="500" fill="#4b5563">${isCompact ? "Cost (log scale)" : "Total Benchmark Cost (log scale)"}</text>`;
+  svg += `<text transform="rotate(-90)" x="${-(H - pad.b + pad.t) / 2}" y="${isCompact ? 13 : 18}" text-anchor="middle" font-size="${axisSize}" font-weight="500" fill="#4b5563">Overall Score</text>`;
 
   if (paretoPts.length >= 2) {
     svg += `<path d="${pathD}" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="5,4" opacity="0.9" />`;
@@ -685,8 +684,8 @@ function renderPareto() {
     const sw = isPar ? 2.3 : 1.5;
     const r = isPar ? (isCompact ? 5.8 : 6.5) : (isCompact ? 4.8 : 5.2);
     const rawName = m.display_name || "";
-    const weightText = m.weights === "open" ? T("badge_open") : T("badge_closed");
-    const ptAria = `${rawName} (${weightText}): ${T("tooltip_score")} ${fmt(scoreVal, 1)}, ${T("tooltip_cost")} ${fmtUsd(costVal)}${isPar ? `, ${T("legend_pareto")}` : ""}`;
+    const weightText = m.weights === "open" ? "Open" : "Closed";
+    const ptAria = `${rawName} (${weightText}): Score ${fmt(scoreVal, 1)}, Cost (live) ${fmtUsd(costVal)}${isPar ? ", Pareto-optimal" : ""}`;
 
     svg += `<g class="pt" data-mid="${escHtml(m.model_id)}" tabindex="0" role="button" aria-label="${escHtml(ptAria)}" style="cursor:pointer">`;
     svg += `<circle class="pt-hit" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="14" fill="transparent" />`;
@@ -740,14 +739,14 @@ function renderPareto() {
   svg += `</svg>`;
   if (freeModels.length > 0) {
     const names = freeModels.map((m) => escHtml(m.display_name || "")).join(", ");
-    svg += `<p class="caption" style="margin:8px 0 0;font-size:0.78rem;">${escHtml(T("pareto_free_note")).replace("{models}", () => names)}</p>`;
+    svg += `<p class="caption" style="margin:8px 0 0;font-size:0.78rem;">Note: Free promotional tier (${names}, $0) is shown on the leaderboard above and excluded from the paid API log-scale Pareto frontier.</p>`;
   }
   el.innerHTML = svg;
 
   const tip = document.getElementById("tooltip");
   if (!tip) return;
   const showTipAt = (clientX, clientY, m) => {
-    const weightText = m.weights === "open" ? T("badge_open") : T("badge_closed");
+    const weightText = m.weights === "open" ? "Open" : "Closed";
     const costVal = getBenchCost(m);
     const isPar = subsetParetoIds.has(m.model_id);
     const hasCi =
@@ -758,19 +757,19 @@ function renderPareto() {
     const ciPart = hasCi
       ? ` (${escHtml(fmt(m.ci_95_low, 1))}–${escHtml(fmt(m.ci_95_high, 1))})`
       : "";
-    const reasLine = `${escHtml(T("drawer_reasoning"))}: ${escHtml(m.reasoning_label || "Default")}`;
+    const reasLine = `Reasoning: ${escHtml(m.reasoning_label || "Default")}`;
     const speedLine =
       m.finnish_words_per_sec != null && Number.isFinite(Number(m.finnish_words_per_sec))
-        ? `<br/>${escHtml(T("drawer_speed"))}: ${escHtml(fmt(m.finnish_words_per_sec, 1))} ${escHtml(T("drawer_speed_unit"))}`
+        ? `<br/>Visible Finnish: ${escHtml(fmt(m.finnish_words_per_sec, 1))} words/s`
         : "";
     tip.innerHTML =
       `<strong>${escHtml(m.display_name || "")}</strong> (${escHtml(weightText)})<br/>` +
-      `${escHtml(T("tooltip_score"))}: <strong>${escHtml(fmt(m.composite_score, 1))}</strong>${ciPart}<br/>` +
-      `${escHtml(T("tooltip_cost"))}: <strong>${escHtml(fmtUsd(costVal))}</strong><br/>` +
-      `${escHtml(T("tooltip_tok"))}: ${escHtml(fmt(m.tokens_per_finnish_word, 2))} ${escHtml(T("tooltip_tok_unit"))}<br/>` +
+      `Score: <strong>${escHtml(fmt(m.composite_score, 1))}</strong>${ciPart}<br/>` +
+      `Cost (live): <strong>${escHtml(fmtUsd(costVal))}</strong><br/>` +
+      `Tokenizer: ${escHtml(fmt(m.tokens_per_finnish_word, 2))} tok/word<br/>` +
       reasLine +
       speedLine +
-      (isPar ? `<br/>${escHtml(T("tooltip_pareto"))}` : "");
+      (isPar ? "<br/>★ Pareto-optimal" : "");
     tip.classList.remove("hidden");
     const rect = tip.getBoundingClientRect();
     const tx = Math.min(window.innerWidth - rect.width - 12, Math.max(12, clientX + 12));
