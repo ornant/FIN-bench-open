@@ -766,8 +766,15 @@ code {
 .paper-body p code, .paper-body li code {
   overflow-wrap: anywhere;
 }
+.paper-body strong {
+  font-weight: 600;
+  color: var(--text);
+}
 .paper-body ul, .paper-body ol { padding-left: 20px; }
-.paper-body li { margin-bottom: 8px; }
+.paper-body li { margin-bottom: 10px; }
+.paper-body li::marker {
+  color: var(--blue);
+}
 
 .paper-table-wrap {
   max-width: 100%;
