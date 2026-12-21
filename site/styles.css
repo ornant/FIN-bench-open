@@ -804,14 +804,6 @@ code {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
-.paper-table.compare-table td:first-child {
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-}
-.paper-table.compare-table td:nth-child(2) {
-  color: var(--text-muted);
-}
 
 .equation {
   margin: 18px 0;
