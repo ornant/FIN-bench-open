@@ -69,6 +69,9 @@ function renderNoDataError() {
 }
 
 async function init() {
+  bindNavigation();
+  syncNavActive();
+
   try {
     const res = await fetch("data/leaderboard.json");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -100,17 +103,16 @@ async function init() {
   bindControls();
   renderAll();
 
-  // Safe cross-page anchor navigation
+  // Safe cross-page anchor navigation after leaderboard rows & Pareto SVG finish layout
   if (window.location.hash && /^#[A-Za-z][\w-]*$/.test(window.location.hash)) {
+    const targetId = window.location.hash.slice(1);
     requestAnimationFrame(() => {
-      try {
-        const target = document.getElementById(window.location.hash.slice(1));
-        if (target) target.scrollIntoView({ behavior: "instant", block: "start" });
-      } catch {}
-      syncNavActive();
+      requestAnimationFrame(() => {
+        scrollToSection(targetId, false);
+        syncNavActive();
+      });
     });
   }
-  window.addEventListener("hashchange", syncNavActive);
 
   let resizeTimer = null;
   window.addEventListener("resize", () => {
@@ -183,16 +185,90 @@ function updateChartTitle() {
   }
 }
 
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+}
+
+function safePushUrl(url) {
+  try {
+    history.pushState(null, "", url);
+  } catch {}
+}
+
+function scrollToTop(smooth = true) {
+  window.scrollTo({
+    top: 0,
+    behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant",
+  });
+}
+
+function scrollToSection(id, smooth = true) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  const header = document.querySelector(".site-header");
+  const headerH = header ? header.getBoundingClientRect().height : 0;
+  const padTop = parseFloat(window.getComputedStyle(target).paddingTop) || 0;
+  const breathing = padTop >= 16 ? 0 : 14;
+  const top = Math.max(0, Math.round(target.getBoundingClientRect().top + window.scrollY - headerH - breathing));
+  window.scrollTo({
+    top,
+    behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant",
+  });
+}
+
 function syncNavActive() {
   const hash = window.location.hash;
   document.querySelectorAll(".nav .nav-link").forEach((link) => {
     const href = link.getAttribute("href");
     if (hash === "#pareto") {
       link.classList.toggle("active", href === "#pareto");
-    } else if (href === "index.html" || href === "#pareto") {
-      link.classList.toggle("active", href === "index.html");
+    } else if (href === "#leaderboard" || href === "#pareto") {
+      link.classList.toggle("active", href === "#leaderboard");
     }
   });
+}
+
+function isPlainLeftClick(e) {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
+function bindNavigation() {
+  document.querySelector(".site-header .brand")?.addEventListener("click", (e) => {
+    if (!isPlainLeftClick(e)) return;
+    e.preventDefault();
+    if (window.location.hash) {
+      safePushUrl(`${window.location.pathname}${window.location.search}`);
+    }
+    scrollToTop(true);
+    syncNavActive();
+  });
+
+  document.querySelectorAll('.nav .nav-link[href^="#"]').forEach((link) => {
+    link.addEventListener("click", (e) => {
+      if (!isPlainLeftClick(e)) return;
+      const hash = link.getAttribute("href");
+      if (!hash || !/^#[A-Za-z][\w-]*$/.test(hash)) return;
+      const targetId = hash.slice(1);
+      if (!document.getElementById(targetId)) return;
+      e.preventDefault();
+      if (window.location.hash !== hash) {
+        safePushUrl(hash);
+      }
+      scrollToSection(targetId, true);
+      syncNavActive();
+    });
+  });
+
+  window.addEventListener("popstate", () => {
+    const hash = window.location.hash;
+    if (hash && /^#[A-Za-z][\w-]*$/.test(hash)) {
+      scrollToSection(hash.slice(1), false);
+    } else {
+      scrollToTop(false);
+    }
+    syncNavActive();
+  });
+  window.addEventListener("hashchange", syncNavActive);
 }
 
 function bindControls() {
