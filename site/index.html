@@ -17,6 +17,17 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      if (location.hash === "#leaderboard" || location.hash === "#pareto") {
+        window.__pendingHash = location.hash;
+        try {
+          if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+          history.replaceState(null, "", location.pathname + location.search);
+        } catch {}
+      }
+    })();
+  </script>
 </head>
 <body data-page="index">
   <header class="site-header">

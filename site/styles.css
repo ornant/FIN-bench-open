@@ -34,13 +34,6 @@
 
 html {
   scrollbar-gutter: stable;
-  scroll-behavior: smooth;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
 }
 
 html, body {
@@ -185,12 +178,6 @@ code {
   margin-top: 32px;
   border-top: 1px solid var(--border);
   scroll-margin-top: 59px;
-}
-.block:first-of-type {
-  padding-top: 0;
-  margin-top: 0;
-  border-top: none;
-  scroll-margin-top: 73px;
 }
 .block-head {
   display: flex;
@@ -1002,11 +989,6 @@ code {
     padding-top: 24px;
     margin-top: 24px;
     scroll-margin-top: 86px;
-  }
-  .block:first-of-type {
-    padding-top: 0;
-    margin-top: 0;
-    scroll-margin-top: 100px;
   }
   .block-head { margin-bottom: 14px; }
 

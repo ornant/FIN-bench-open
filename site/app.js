@@ -68,7 +68,11 @@ function renderNoDataError() {
   }
 }
 
+let activeHashOverride = typeof window !== "undefined" && window.__pendingHash ? window.__pendingHash : "";
+
 async function init() {
+  const pendingHash = window.__pendingHash || window.location.hash;
+  window.__pendingHash = "";
   bindNavigation();
   syncNavActive();
 
@@ -78,6 +82,15 @@ async function init() {
     state.data = await res.json();
   } catch {
     renderNoDataError();
+    if (pendingHash && /^#[A-Za-z][\w-]*$/.test(pendingHash)) {
+      activeHashOverride = "";
+      if (window.location.hash !== pendingHash) safeReplaceUrl(pendingHash);
+      try {
+        if ("scrollRestoration" in history) history.scrollRestoration = "auto";
+      } catch {}
+      scrollToSection(pendingHash.slice(1), false);
+      syncNavActive();
+    }
     return;
   }
 
@@ -103,15 +116,62 @@ async function init() {
   bindControls();
   renderAll();
 
-  // Safe cross-page anchor navigation after leaderboard rows & Pareto SVG finish layout
-  if (window.location.hash && /^#[A-Za-z][\w-]*$/.test(window.location.hash)) {
-    const targetId = window.location.hash.slice(1);
+  // Cross-page anchor alignment after rows, Pareto SVG, fonts, and window load settle
+  if (pendingHash && /^#[A-Za-z][\w-]*$/.test(pendingHash)) {
+    const targetId = pendingHash.slice(1);
+    let userInteracted = false;
+    const cancelAlign = () => {
+      userInteracted = true;
+    };
+    window.addEventListener("wheel", cancelAlign, { passive: true, once: true });
+    window.addEventListener("touchstart", cancelAlign, { passive: true, once: true });
+    window.addEventListener("pointerdown", cancelAlign, { passive: true, once: true });
+    window.addEventListener("keydown", cancelAlign, { once: true });
+
+    const alignTarget = () => {
+      if (userInteracted) return;
+      scrollToSection(targetId, false);
+    };
+    const finalizeHash = () => {
+      activeHashOverride = "";
+      if (!userInteracted && window.location.hash !== pendingHash) {
+        safeReplaceUrl(pendingHash);
+      }
+      try {
+        if ("scrollRestoration" in history) history.scrollRestoration = "auto";
+      } catch {}
+      syncNavActive();
+      alignTarget();
+    };
+
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        scrollToSection(targetId, false);
+        alignTarget();
         syncNavActive();
       });
     });
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        requestAnimationFrame(alignTarget);
+      });
+    }
+
+    if (document.readyState === "complete") {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(finalizeHash);
+      });
+    } else {
+      window.addEventListener(
+        "load",
+        () => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(finalizeHash);
+          });
+        },
+        { once: true }
+      );
+    }
   }
 
   let resizeTimer = null;
@@ -195,11 +255,18 @@ function safePushUrl(url) {
   } catch {}
 }
 
+function safeReplaceUrl(url) {
+  try {
+    history.replaceState(null, "", url);
+  } catch {}
+}
+
 function scrollToTop(smooth = true) {
-  window.scrollTo({
-    top: 0,
-    behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant",
-  });
+  if (smooth && !prefersReducedMotion()) {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } else {
+    window.scrollTo(0, 0);
+  }
 }
 
 function scrollToSection(id, smooth = true) {
@@ -210,14 +277,15 @@ function scrollToSection(id, smooth = true) {
   const padTop = parseFloat(window.getComputedStyle(target).paddingTop) || 0;
   const breathing = padTop >= 16 ? 0 : 14;
   const top = Math.max(0, Math.round(target.getBoundingClientRect().top + window.scrollY - headerH - breathing));
-  window.scrollTo({
-    top,
-    behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant",
-  });
+  if (smooth && !prefersReducedMotion()) {
+    window.scrollTo({ top, behavior: "smooth" });
+  } else {
+    window.scrollTo(0, top);
+  }
 }
 
 function syncNavActive() {
-  const hash = window.location.hash;
+  const hash = window.location.hash || activeHashOverride;
   document.querySelectorAll(".nav .nav-link").forEach((link) => {
     const href = link.getAttribute("href");
     if (hash === "#pareto") {
@@ -236,6 +304,7 @@ function bindNavigation() {
   document.querySelector(".site-header .brand")?.addEventListener("click", (e) => {
     if (!isPlainLeftClick(e)) return;
     e.preventDefault();
+    activeHashOverride = "";
     if (window.location.hash) {
       safePushUrl(`${window.location.pathname}${window.location.search}`);
     }
@@ -251,6 +320,7 @@ function bindNavigation() {
       const targetId = hash.slice(1);
       if (!document.getElementById(targetId)) return;
       e.preventDefault();
+      activeHashOverride = "";
       if (window.location.hash !== hash) {
         safePushUrl(hash);
       }
@@ -260,6 +330,7 @@ function bindNavigation() {
   });
 
   window.addEventListener("popstate", () => {
+    activeHashOverride = "";
     const hash = window.location.hash;
     if (hash && /^#[A-Za-z][\w-]*$/.test(hash)) {
       scrollToSection(hash.slice(1), false);
